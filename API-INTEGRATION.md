@@ -2,7 +2,9 @@
 
 This document describes the HTTP API that VULNRΞPO uses to communicate with an optional backend storage server. Implementing this API lets you store encrypted reports on your own infrastructure instead of (or in addition to) browser-local IndexedDB.
 
-**All report data sent to and from the API is AES-256-GCM encrypted ciphertext.** Plaintext report content never leaves the browser.
+**Report content sent to and from the API is AES-256-GCM encrypted ciphertext.** Plaintext report content never leaves the browser — findings, descriptions, PoC, attachments, scope, researcher details and settings are all inside `encrypted_data`.
+
+> **The envelope around it is not encrypted.** Each report is transmitted and stored with `report_id`, `report_name`, `report_createdate`, `report_lastupdate` and `report_stats` in the clear, so that the client can render its report list without holding every report's key. As a server implementer you are therefore storing — and as a server operator you can read — the name of every report, its timestamps, and its finding count at each severity. Treat the report list as confidential, serve the API over HTTPS, and see the [security model](https://github.com/kac89/vulnrepo#what-is-not-encrypted) for the full disclosure surface.
 
 ## Example Server
 
@@ -88,7 +90,10 @@ Content-Type: application/x-www-form-urlencoded; charset=UTF-8
     "report_id": "<report_id>",
     "report_name": "Test Report",
     "report_createdate": 1606571788759,
-    "report_lastupdate": 1608657635687
+    "report_lastupdate": 1608657635687,
+    "report_stats": {
+      "total": 14, "critical": 2, "high": 3, "medium": 5, "low": 3, "info": 1
+    }
   }
 ]
 ```
@@ -99,6 +104,7 @@ Content-Type: application/x-www-form-urlencoded; charset=UTF-8
 | `report_name` | `string` | Human-readable report name |
 | `report_createdate` | `number` | Unix timestamp (ms) of creation |
 | `report_lastupdate` | `number` | Unix timestamp (ms) of last update |
+| `report_stats` | `object` | Optional. Per-severity finding counts, as supplied in the saved envelope. Return it verbatim if you stored it — the client's report list uses it to sort, filter and draw severity bars without decrypting. Reports listed without it show as *Not indexed* |
 
 ---
 
@@ -280,9 +286,14 @@ The `reportdata` field sent in `savereport` and `updatereport` is a Base64-encod
   "report_name": "My Assessment",
   "report_createdate": 1616859952914,
   "report_lastupdate": 1616900000000,
+  "report_stats": {
+    "total": 14, "critical": 2, "high": 3, "medium": 5, "low": 3, "info": 1
+  },
   "encrypted_data": "<base64-encoded AES-256-GCM ciphertext>"
 }
 ```
+
+Every field except `encrypted_data` is cleartext and should be persisted as-is; `report_stats` in particular must be stored and returned by `getreportslist`, or the client's report list cannot show finding counts for reports it has not unlocked.
 
 The `encrypted_data` field is a versioned binary blob encoded in Base64:
 
