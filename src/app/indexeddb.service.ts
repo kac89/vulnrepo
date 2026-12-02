@@ -984,6 +984,26 @@ export class IndexeddbService {
         low: vulns.filter((v: any) => v.severity === 'Low').length,
         info: vulns.filter((v: any) => v.severity === 'Info').length,
       };
+      /**
+       * The cleartext envelope.
+       *
+       * Report content goes through AES-256-GCM into `encrypted_data`. The fields
+       * around it — id, name, both timestamps and the per-severity counts — are
+       * stored and transmitted in the CLEAR, on purpose: the 'My reports' list
+       * sorts by name, orders by age, filters for criticals and draws the severity
+       * bars for reports the user has not unlocked, and no key is loaded at that
+       * point. Encrypting them would mean a password prompt per report just to
+       * render the list.
+       *
+       * The consequence is a real disclosure: anyone who can read the IndexedDB
+       * profile, a `.vulnr` file (where this envelope is only percent-encoded Base64), an
+       * API server, or a history snapshot learns the report's name — often the
+       * client's — its dates and its finding counts. Documented for users under
+       * 'What is not encrypted' in README.md, SECURITY.md and the in-app FAQ.
+       *
+       * Do not add report content to this envelope. Anything that belongs to the
+       * findings goes inside `encrypted_data`.
+           */
       const to_update = {
         report_id: reportid,
         report_name: reportname,
@@ -1022,6 +1042,9 @@ export class IndexeddbService {
         low: vulns.filter((v: any) => v.severity === 'Low').length,
         info: vulns.filter((v: any) => v.severity === 'Info').length,
       };
+      // Same cleartext envelope as prepareupdatereport() — see the note there.
+      // On this path it also means the server operator can read the report
+      // name, its dates and its finding counts. API-INTEGRATION.md says so.
       const to_update = {
         report_id: reportid,
         report_name: reportname,
@@ -1069,6 +1092,10 @@ export class IndexeddbService {
   }
 
   preparedownload(data) {
+    // `data` is the whole stored envelope, so a .vulnr file carries the
+    // cleartext index fields too — btoa() is encoding, not encryption, and the
+    // filename below repeats the report name. Only `encrypted_data` inside is
+    // protected. See the envelope note on prepareupdatereport().
     const enc = btoa(JSON.stringify(data));
     const blob = new Blob([encodeURIComponent(enc)], { type: 'text/plain' });
     this.utilsService.downloadWithIntegrity(

@@ -159,11 +159,47 @@ export class FaqComponent implements OnInit, AfterViewInit, OnDestroy {
           { t: ' — they are never written to sessionStorage, localStorage or any other persistent medium.' }
         ] },
         { kind: 'p', runs: [
-          { t: 'Reports can also be kept on a database or server you control. Encryption still happens in the browser, so the server never sees plaintext.' }
+          { t: 'Reports can also be kept on a database or server you control. Encryption still happens in the browser, so the server never sees report content — but it does see the report name, its timestamps and its finding counts, which are stored in the clear. See ' },
+          { t: 'What is not encrypted?', b: true },
+          { t: ' below.' }
         ] },
         { kind: 'links', links: [
           { label: 'API integration guide', href: 'https://github.com/kac89/vulnrepo/blob/master/API-INTEGRATION.md' },
           { label: 'Video tutorial', href: 'https://www.youtube.com/watch?v=cW_kVPtUJbU' }
+        ] }
+      ]
+    },
+    {
+      id: 'What-is-not-encrypted', cat: 'security',
+      short: 'What is not encrypted',
+      title: 'What is not encrypted?',
+      tags: 'metadata cleartext plaintext leak report name stats severity counts privacy client',
+      blocks: [
+        { kind: 'p', runs: [
+          { t: 'Report ' },
+          { t: 'content', b: true },
+          { t: ' is encrypted in full — findings, descriptions, PoC, attachments, scope, researcher details and settings are all unreadable without the security key. But a report is not stored as a bare blob. It sits in a small envelope whose index fields stay in the clear:' }
+        ] },
+        { kind: 'bullets', items: [
+          { badge: 'Name', tone: 'warn', runs: [{ t: 'The report title — which often names the client.' }] },
+          { badge: 'Dates', tone: 'warn', runs: [{ t: 'When the report was created and last saved.' }] },
+          { badge: 'Counts', tone: 'warn', runs: [{ t: 'How many findings it holds at each severity.' }] },
+          { badge: 'ID', tone: 'neutral', runs: [{ t: 'The report identifier — that a report exists at all.' }] }
+        ] },
+        { kind: 'p', runs: [
+          { t: 'This is deliberate. ' },
+          { t: 'My reports', b: true },
+          { t: ' sorts by name, orders by age, filters for criticals and draws the severity bars for reports you have not unlocked — it reads those fields to do it. Encrypting them would mean typing the password of every report just to see the list.' }
+        ] },
+        { kind: 'p', runs: [
+          { t: 'The envelope needs no key and no cracking to read. It is visible to anyone who can reach the browser profile on disk, anyone holding a ' },
+          { t: '.VULNR', code: true },
+          { t: ' export file (the envelope there is only Base64-encoded, not encrypted), the operator of an optional backend server, and it is repeated in every history snapshot. What stays encrypted in all of those cases is the findings themselves — which hosts, which vulnerabilities, and all the evidence.' }
+        ] },
+        { kind: 'p', runs: [
+          { t: 'If that matters for your engagement: name the report with a neutral codename and put the client name inside the report, where it is encrypted. For a handover file with nothing readable in it, use ' },
+          { t: 'Encrypted HTML export', b: true },
+          { t: ' — the whole payload including the report name goes inside the ciphertext, and only the suggested filename carries the name, so renaming the file is enough.' }
         ] }
       ]
     },
@@ -278,7 +314,11 @@ export class FaqComponent implements OnInit, AfterViewInit, OnDestroy {
       title: 'Can I store encrypted reports on my own server?',
       tags: 'self-hosted sync backend team share database',
       blocks: [
-        { kind: 'p', runs: [{ t: 'Yes — a local or a remote server both work. Point VULNREPO at it and the already-encrypted reports are stored there; encryption happens in the browser, so the server never sees plaintext.' }] },
+        { kind: 'p', runs: [
+          { t: 'Yes — a local or a remote server both work. Point VULNREPO at it and the already-encrypted reports are stored there; encryption happens in the browser, so the server never sees report content. The report name, timestamps and per-severity counts travel alongside the ciphertext in the clear, so the operator can read those — see ' },
+          { t: 'What is not encrypted?', b: true },
+          { t: ' below.' }
+        ] },
         { kind: 'links', links: [
           { label: 'vulnrepo-server', href: 'https://github.com/kac89/vulnrepo-server' },
           { label: 'API integration guide', href: 'https://github.com/kac89/vulnrepo/blob/master/API-INTEGRATION.md' },

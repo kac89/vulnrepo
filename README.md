@@ -78,6 +78,7 @@ VULNRΞPO uses **browser-native cryptography exclusively**:
 | Encrypted data storage | Browser IndexedDB (local machine only by default) |
 | Decryption key storage | In-memory only — never written to sessionStorage, localStorage, or any persistent medium |
 | Network | No data leaves the browser unless you configure the optional API backend |
+| Cleartext metadata | Report name, id, timestamps and per-severity finding counts — see [What is not encrypted](#what-is-not-encrypted) |
 
 ### Key lifetime and auto-lock
 
@@ -92,6 +93,42 @@ After the vault is cleared, re-opening a report prompts for the password again. 
 Reports encrypted with older versions of the app (legacy CryptoJS AES format) are automatically detected and decrypted for backward compatibility.
 
 > **Important:** There is no server-side key recovery. If you lose your security key, the report data cannot be recovered.
+
+### What is not encrypted
+
+Report *content* — findings, descriptions, PoC, attachments, scope, researcher details, settings — is encrypted in full and is unreadable without the security key. But a report is not stored as a bare ciphertext blob. It is stored as a small envelope whose index fields stay in cleartext, with the encrypted payload as one field inside it:
+
+```jsonc
+{
+  "report_id":         "d6f1…",          // cleartext
+  "report_name":       "Acme Corp Q4 Web App",   // cleartext
+  "report_createdate": 1616859952914,    // cleartext
+  "report_lastupdate": 1616900000000,    // cleartext
+  "report_stats":      { "total": 14, "critical": 2, "high": 3,
+                         "medium": 5, "low": 3, "info": 1 },  // cleartext
+  "encrypted_data":    "<AES-256-GCM ciphertext>"             // everything else
+}
+```
+
+**Why.** The envelope is what makes the report list usable without unlocking anything. **My reports** sorts by name, orders by age, filters "has criticals", and draws the severity bars from `report_stats` — all for reports you have not opened and have no key loaded for. Encrypting those fields would mean prompting for every report's password just to render the dashboard.
+
+**What that means in practice.** The cleartext fields are visible to anyone with access to the storage, with no key and no cracking:
+
+| Surface | Who can read the envelope |
+|---|---|
+| Browser IndexedDB | Anyone with access to the browser profile on disk, or a local attacker running devtools against the origin |
+| `.vulnr` export file | Anyone who holds the file. The envelope is percent-encoded Base64, **not** encrypted — one URL-decode and one Base64-decode reads it. The default filename also contains the report name |
+| Optional API backend | The server operator and anyone who compromises the server or intercepts an unencrypted transport |
+| Report history snapshots | Same as IndexedDB; each snapshot carries its own envelope |
+
+So the disclosure is: *that* a report exists, what it is called, when it was created and last touched, and how many findings it holds at each severity. A report named after the client discloses the client; a stats row of `critical: 4` discloses that four criticals were found. The findings themselves — which hosts, which vulnerabilities, any evidence — stay encrypted.
+
+**If that matters for your threat model:**
+
+- Name reports with a neutral codename rather than the client's name; put the real name inside the report, where it is encrypted.
+- Treat a `.vulnr` file as *sensitive-but-not-public*: it is safe to store or email in the sense that the findings cannot be read without the key, but it is not opaque. Rename it before sending if the filename itself discloses too much.
+- Use **Encrypted HTML export** when you want a handover artifact with no cleartext index in the file at all: the whole payload, report name included, goes inside the ciphertext, and the page title is generic until it is decrypted. Only the suggested *filename* carries the report name — rename the file and nothing about it is readable.
+- If you run the optional backend, remember the operator sees the envelope for every report they host. Serve it over HTTPS and treat the report list as confidential.
 
 ---
 
