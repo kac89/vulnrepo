@@ -380,7 +380,12 @@ export class DialogReportHistoryComponent implements OnInit {
 
 
       if (data) {
-        this.indexeddbService.importReport(JSON.stringify(importreport)).then(data => {
+        this.indexeddbService.importReport(JSON.stringify(importreport)).then(imported => {
+
+          // Only follow the rollback if the snapshot actually landed. The
+          // report was deleted a moment ago, so navigating on a failed write
+          // would open a report id that no longer exists.
+          if (!imported) { return; }
 
           this.router.navigate(['report/', importreport.report_id]).then(() => {
             window.location.reload();
