@@ -67,37 +67,155 @@ export class IndexeddbService {
     */
   }
 
-  getReports() {
-    return new Promise<any>((resolve, reject) => {
+  // ── Storage plumbing ─────────────────────────────────────────────────
+  //
+  // Every database this app owns, and the single object store inside each.
+  // Declared once because the open/upgrade dance used to be written out at
+  // each of ~30 call sites, and the shapes had already drifted: the 'api'
+  // store was created as `createObjectStore('api')` on the save path and
+  // `createObjectStore('api', { autoIncrement: true })` on the read path, so
+  // whichever ran first on a fresh profile decided what the store actually
+  // was. (Both happen to be out-of-line stores and every access passes an
+  // explicit key, so the generator was never used and nothing broke — but the
+  // next such divergence would not have been harmless.) One registry means a
+  // store has exactly one definition.
+  //
+  // All six are at version 1. Adding a store to an existing database needs a
+  // version bump here AND an upgrade path; new state has so far been given its
+  // own database instead (see DraftService, ImportVectorService) precisely to
+  // avoid migrating 'vulnrepo-db' under users' reports.
+  private static readonly STORES = {
+    reports:   { db: 'vulnrepo-db',         store: 'reports',          options: { autoIncrement: true } },
+    history:   { db: 'vulnrepo-db-history', store: 'reports-history',  options: { autoIncrement: true } },
+    api:       { db: 'vulnrepo-api',        store: 'api',              options: { autoIncrement: false } },
+    profiles:  { db: 'vulnrepo-profiles',   store: 'report-profiles',  options: { autoIncrement: true } },
+    templates: { db: 'vulnrepo-templates',  store: 'report-templates', options: { autoIncrement: true } },
+    ollama:    { db: 'vulnrepo-ollama',     store: 'report-ollama',    options: { autoIncrement: false } }
+  } as const;
 
-      const indexedDB = window.indexedDB;
-      const open = indexedDB.open('vulnrepo-db', 1);
+  /**
+   * Run one transaction against one store, then close the connection.
+   *
+   * `body` receives the store and this promise's own settle functions, and may
+   * return a callback to run when the transaction completes. The call sites
+   * genuinely disagree about *when* a result is known — a `getAll` knows it in
+   * `request.onsuccess`, a `put` only once the transaction commits, and the
+   * cursor scans resolve early on a match and fall back to a not-found value
+   * at the end — so the helper stays out of that decision rather than forcing
+   * one policy and changing behaviour.
+   *
+   * What it does enforce, uniformly and for the first time: the connection is
+   * closed on every exit path, a failed open rejects instead of hanging the
+   * promise forever, and a failed or aborted transaction rejects. That last
+   * one matters most — a write that hit QuotaExceededError used to settle
+   * nothing and report nothing, which is how history snapshots could stop
+   * being recorded in complete silence.
+   */
+  private withStore<T>(
+    which: keyof typeof IndexeddbService.STORES,
+    mode: IDBTransactionMode,
+    body: (store: IDBObjectStore, resolve: (value: T) => void, reject: (reason?: any) => void) => (() => void) | void
+  ): Promise<T> {
+    const spec = IndexeddbService.STORES[which];
 
-      open.onupgradeneeded = function () {
+    return new Promise<T>((resolve, reject) => {
+      const open = window.indexedDB.open(spec.db, 1);
+
+      open.onupgradeneeded = () => {
         const db = open.result;
-        db.createObjectStore('reports', { autoIncrement: true });
+        if (!db.objectStoreNames.contains(spec.store)) {
+          db.createObjectStore(spec.store, spec.options);
+        }
       };
 
-      open.onsuccess = function () {
+      // Private-mode browsing and a storage-denied profile both land here.
+      open.onerror = () => reject(open.error ?? new Error('indexeddb open failed: ' + spec.db));
+      open.onblocked = () => reject(new Error('indexeddb open blocked: ' + spec.db));
+
+      open.onsuccess = () => {
         const db = open.result;
-        const tx = db.transaction('reports', 'readwrite');
-        const store = tx.objectStore('reports');
-
-        // add, clear, count, delete, get, getAll, getAllKeys, getKey, put
-        const request = store.getAll();
-
-        request.onsuccess = function (evt) {
-          resolve(request.result);
-        };
-
-        tx.oncomplete = function () {
+        let tx: IDBTransaction;
+        try {
+          tx = db.transaction(spec.store, mode);
+        } catch (err) {
           db.close();
-        };
-        request.onerror = function (e) {
-          reject(e);
-        };
-      };
+          reject(err);
+          return;
+        }
 
+        let onComplete: (() => void) | void;
+        try {
+          onComplete = body(tx.objectStore(spec.store), resolve, reject);
+        } catch (err) {
+          db.close();
+          reject(err);
+          return;
+        }
+
+        tx.oncomplete = () => { db.close(); if (onComplete) { onComplete(); } };
+        tx.onerror = () => { db.close(); reject(tx.error ?? new Error('indexeddb transaction failed')); };
+        tx.onabort = () => { db.close(); reject(tx.error ?? new Error('indexeddb transaction aborted')); };
+      };
+    });
+  }
+
+  /** Store one record under a generated key, resolving once it is committed. */
+  private putRecord(which: keyof typeof IndexeddbService.STORES, value: any): Promise<boolean> {
+    return this.withStore<boolean>(which, 'readwrite', (store, resolve) => {
+      store.put(value);
+      return () => resolve(true);
+    });
+  }
+
+  /** Replace the record at `key`, resolving once it is committed. */
+  private putRecordAtKey(which: keyof typeof IndexeddbService.STORES, value: any, key: any): Promise<boolean> {
+    return this.withStore<boolean>(which, 'readwrite', (store, resolve) => {
+      store.put(value, key);
+      return () => resolve(true);
+    });
+  }
+
+  /** Delete the record at `key`, resolving once the delete is committed. */
+  private deleteRecord(which: keyof typeof IndexeddbService.STORES, key: any): Promise<boolean> {
+    return this.withStore<boolean>(which, 'readwrite', (store, resolve) => {
+      store.delete(key);
+      return () => resolve(true);
+    });
+  }
+
+  /**
+   * Walk a store and hand each record to `visit`.
+   *
+   * `visit` returning false stops the walk early; the transaction then
+   * completes normally and the promise resolves with `whenDone()`. A `visit`
+   * that resolves the promise itself wins over `whenDone`, since the first
+   * settle of a promise is the one that counts — that is how the lookups below
+   * return a hit early and a not-found marker otherwise.
+   */
+  private scanStore<T>(
+    which: keyof typeof IndexeddbService.STORES,
+    visit: (key: any, value: any, resolve: (value: T) => void) => boolean | void,
+    whenDone: () => T
+  ): Promise<T> {
+    return this.withStore<T>(which, 'readonly', (store, resolve) => {
+      const request = store.openCursor();
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) { return; }
+        if (visit(cursor.primaryKey, cursor.value, resolve) === false) { return; }
+        cursor.continue();
+      };
+      return () => resolve(whenDone());
+    });
+  }
+
+  // ── Reports ───────────────────────────────────────────────────────
+
+  getReports() {
+    return this.withStore<any>('reports', 'readonly', (store, resolve, reject) => {
+      const request = store.getAll();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = (e) => reject(e);
     });
   }
 
@@ -258,27 +376,17 @@ export class IndexeddbService {
       encrypted_data: ciphertext
     };
 
-    // indexeddb communication
-    const indexedDB = window.indexedDB;
-    const open = indexedDB.open('vulnrepo-db', 1);
-
-    open.onupgradeneeded = function () {
-      const db = open.result;
-      db.createObjectStore('reports', { autoIncrement: true });
-    };
-
-    open.onsuccess = function () {
-      const db = open.result;
-      const tx = db.transaction('reports', 'readwrite');
-      const store = tx.objectStore('reports');
-
-      store.put(data);
-
-      tx.oncomplete = function () {
-        db.close();
-      };
-    };
-
+    // Awaited: the report list is read back by the page we navigate to, so
+    // leaving the write in flight was a race against our own redirect. A
+    // failed write now says so instead of redirecting to a list the report
+    // never made it into.
+    try {
+      await this.putRecord('reports', data);
+    } catch (err) {
+      console.log(err);
+      this.failCreate('Could not write the report to browser storage. It was not created.');
+      return false;
+    }
 
     this.keyVault.set(reportId, pass);
     this.router.navigate(['/my-reports']);
@@ -412,26 +520,16 @@ export class IndexeddbService {
         return;
       }
 
-      const indexedDB = window.indexedDB;
-      const open = indexedDB.open('vulnrepo-db', 1);
-
-      open.onupgradeneeded = function () {
-        const db = open.result;
-        db.createObjectStore('reports', { autoIncrement: true });
-      };
-
-      open.onsuccess = function () {
-        const db = open.result;
-        const tx = db.transaction('reports', 'readwrite');
-        const store = tx.objectStore('reports');
-
-        store.put(result.data);
-
-        tx.oncomplete = function () {
-          db.close();
-          resolve(true);
-        };
-      };
+      this.putRecord('reports', result.data)
+        .then(() => resolve(true))
+        .catch(err => {
+          console.log(err);
+          this.snackBar.open('Import failed: could not write to browser storage.', 'OK', {
+            duration: 4000,
+            panelClass: ['notify-snackbar-fail']
+          });
+          resolve(false);
+        });
     });
   }
 
@@ -447,25 +545,13 @@ export class IndexeddbService {
       return;
     }
 
-    const indexedDB = window.indexedDB;
-    const open = indexedDB.open('vulnrepo-db', 1);
-
-    open.onupgradeneeded = function () {
-      const db = open.result;
-      db.createObjectStore('reports', { autoIncrement: true });
-    };
-
-    open.onsuccess = function () {
-      const db = open.result;
-      const tx = db.transaction('reports', 'readwrite');
-      const store = tx.objectStore('reports');
-
-      store.put(result.data);
-
-      tx.oncomplete = function () {
-        db.close();
-      };
-    };
+    this.putRecord('reports', result.data).catch(err => {
+      console.log(err);
+      this.snackBar.open('Import failed: could not write to browser storage.', 'OK', {
+        duration: 4000,
+        panelClass: ['notify-snackbar-fail']
+      });
+    });
 
   }
 
@@ -480,108 +566,56 @@ export class IndexeddbService {
       return;
     }
 
-    const indexedDB = window.indexedDB;
-    const open = indexedDB.open('vulnrepo-db', 1);
-
-    open.onupgradeneeded = function () {
-      const db = open.result;
-      db.createObjectStore('reports', { autoIncrement: true });
-    };
-
-    open.onsuccess = function () {
-      const db = open.result;
-      const tx = db.transaction('reports', 'readwrite');
-      const store = tx.objectStore('reports');
-
-      store.put(result.data);
-
-      tx.oncomplete = function () {
-        db.close();
-      };
-    };
-
-  }
-
-
-  deleteReport(item: any, removehistory: any) {
-    return new Promise<any>((resolve, reject) => {
-      this.getkeybyReportID(item.report_id).then(data => {
-        if (data) {
-
-          if (data.NotFound === 'NOOK') {
-            console.log('no locally report');
-          } else {
-
-            // A recovery draft outliving the report it belongs to would be
-            // unreachable and undeletable from the UI.
-            this.draftService.remove(item.report_id).catch(() => { });
-
-            if (removehistory) {
-              //remove from history
-              this.removeReporthistory(item.report_id).then(data => { });
-            }
-
-            // indexeddb communication
-            const indexedDB = window.indexedDB;
-            const open = indexedDB.open('vulnrepo-db', 1);
-
-            open.onupgradeneeded = function () {
-              const db = open.result;
-              db.createObjectStore('reports', { autoIncrement: true });
-            };
-
-            open.onsuccess = function () {
-              const db = open.result;
-              const tx = db.transaction('reports', 'readwrite');
-              const store = tx.objectStore('reports');
-
-              store.delete(data.key);
-
-              tx.oncomplete = function () {
-                db.close();
-                resolve(true);
-              };
-            };
-          }
-
-        }
+    this.putRecord('reports', result.data).catch(err => {
+      console.log(err);
+      this.snackBar.open('Backup entry failed: could not write to browser storage.', 'OK', {
+        duration: 4000,
+        panelClass: ['notify-snackbar-fail']
       });
     });
+
   }
 
 
+  // Resolves true once the report is gone, false if it was not held locally.
+  // The not-found branch used to log to the console and settle nothing, so a
+  // caller awaiting a delete that found nothing waited for ever.
+  async deleteReport(item: any, removehistory: any): Promise<boolean> {
+    const data = await this.getkeybyReportID(item.report_id);
+    if (!data || data.NotFound === 'NOOK') {
+      console.log('no locally report');
+      return false;
+    }
+
+    // A recovery draft outliving the report it belongs to would be
+    // unreachable and undeletable from the UI.
+    this.draftService.remove(item.report_id).catch(() => { });
+
+    if (removehistory) {
+      // Awaited now that it settles, so the report and its snapshots go
+      // together rather than the snapshot sweep racing the caller's refresh.
+      await this.removeReporthistory(item.report_id).catch(err => { console.log(err); return 0; });
+    }
+
+    await this.deleteRecord('reports', data.key);
+    return true;
+  }
+
+
+  // Resolves with the stored report, or false when this id is not held
+  // locally. The scan settles as soon as it matches; the `false` is only
+  // reached when the walk finishes without one.
   checkifreportexist(report_id: string) {
-    return new Promise<any>((resolve, reject) => {
-      // indexeddb communication
-      const indexedDB = window.indexedDB;
-      const open = indexedDB.open('vulnrepo-db', 1);
-
-      open.onupgradeneeded = function () {
-        const db = open.result;
-        db.createObjectStore('reports', { autoIncrement: true });
-      };
-
-      open.onsuccess = function () {
-        const db = open.result;
-        const tx = db.transaction('reports', 'readwrite');
-        const store = tx.objectStore('reports');
-        const request = store.getAll();
-        request.onsuccess = function (evt) {
-          request.result.forEach((item) => {
-            if (item.report_id === report_id) {
-              resolve(item);
-            }
-          });
-        };
-        tx.oncomplete = function () {
-          db.close();
-          resolve(false);
-        };
-        request.onerror = function (e) {
-          reject(e);
-        };
-      };
-    });
+    return this.scanStore<any>(
+      'reports',
+      (_key, value, resolve) => {
+        if (value?.report_id === report_id) {
+          resolve(value);
+          return false;
+        }
+      },
+      () => false
+    );
   }
 
   decrypt(pass: string, report_id: string): Promise<any> {
@@ -628,345 +662,113 @@ export class IndexeddbService {
   }
 
 
+  // The store's primary key for a report id, as { key, value }, or the
+  // { NotFound: 'NOOK' } marker callers test for.
   getkeybyReportID(reportid) {
-    return new Promise<any>((resolve, reject) => {
-
-      const indexedDB = window.indexedDB;
-      const open = indexedDB.open('vulnrepo-db', 1);
-
-      open.onupgradeneeded = function () {
-        const db = open.result;
-        db.createObjectStore('reports', { autoIncrement: true });
-      };
-
-      open.onsuccess = function () {
-        const db = open.result;
-        const tx = db.transaction('reports', 'readwrite');
-        const store = tx.objectStore('reports');
-
-        // add, clear, count, delete, get, getAll, getAllKeys, getKey, put
-        const request = store.openCursor();
-
-        request.onsuccess = function (evt) {
-
-          const cursor = request.result;
-          if (cursor) {
-            const key = cursor.primaryKey;
-            const value = cursor.value.report_id;
-
-            if (reportid === value) {
-              const finded = { key, value };
-              resolve(finded);
-            }
-            cursor.continue();
-          } else {
-            // no more results
-
-          }
-
-        };
-
-        tx.oncomplete = function () {
-          db.close();
-          resolve({ 'NotFound': 'NOOK' });
-        };
-        request.onerror = function (e) {
-          reject(e);
-        };
-      };
-
-    });
+    return this.scanStore<any>(
+      'reports',
+      (key, value, resolve) => {
+        if (reportid === value?.report_id) {
+          resolve({ key, value: value.report_id });
+          return false;
+        }
+      },
+      () => ({ 'NotFound': 'NOOK' })
+    );
   }
 
 
   deletesingleReporthistory(item: any) {
     return new Promise<any>((resolve, reject) => {
       this.getSinglekeybyReporthistoryID(item).then(data => {
-        if (data) {
-
-          // indexeddb communication
-          const indexedDB = window.indexedDB;
-          const open = indexedDB.open('vulnrepo-db-history', 1);
-
-          open.onupgradeneeded = function () {
-            const db = open.result;
-            db.createObjectStore('reports-history', { autoIncrement: true });
-          };
-
-          open.onsuccess = function () {
-            const db = open.result;
-            const tx = db.transaction('reports-history', 'readwrite');
-            const store = tx.objectStore('reports-history');
-
-            store.delete(data.key);
-
-            tx.oncomplete = function () {
-              db.close();
-              resolve(true);
-            };
-          };
-
+        if (data && data.NotFound !== 'NOOK') {
+          this.deleteRecord('history', data.key).then(() => resolve(true)).catch(reject);
+        } else {
+          // The snapshot is already gone. Nothing to do, and the caller still
+          // needs its promise settled or the dialog waits forever.
+          resolve(false);
         }
-      });
+      }).catch(reject);
     });
   }
 
+  // The key of one exact snapshot. Snapshots carry no id of their own, so the
+  // match is whole-record equality against the one the caller is holding —
+  // narrowed by report_id first so the stringify only runs on candidates.
   getSinglekeybyReporthistoryID(report) {
-    return new Promise<any>((resolve, reject) => {
-
-      const indexedDB = window.indexedDB;
-      const open = indexedDB.open('vulnrepo-db-history', 1);
-
-      open.onupgradeneeded = function () {
-        const db = open.result;
-        db.createObjectStore('reports-history', { autoIncrement: true });
-      };
-
-      open.onsuccess = function () {
-        const db = open.result;
-        const tx = db.transaction('reports-history', 'readwrite');
-        const store = tx.objectStore('reports-history');
-
-        // add, clear, count, delete, get, getAll, getAllKeys, getKey, put
-        const request = store.openCursor();
-
-        request.onsuccess = function (evt) {
-
-          const cursor = request.result;
-          if (cursor) {
-            const key = cursor.primaryKey;
-            const value = cursor.value.report_id;
-
-            if (report.report_id === value) {
-
-              if (JSON.stringify(report) === JSON.stringify(cursor.value)) {
-
-                const finded = { key, value };
-                resolve(finded);
-              }
-
-
-            }
-            cursor.continue();
-          } else {
-            // no more results
-
-          }
-
-        };
-
-        tx.oncomplete = function () {
-          db.close();
-          resolve({ 'NotFound': 'NOOK' });
-        };
-        request.onerror = function (e) {
-          reject(e);
-        };
-      };
-
-    });
+    return this.scanStore<any>(
+      'history',
+      (key, value, resolve) => {
+        if (report.report_id === value?.report_id &&
+            JSON.stringify(report) === JSON.stringify(value)) {
+          resolve({ key, value: value.report_id });
+          return false;
+        }
+      },
+      () => ({ 'NotFound': 'NOOK' })
+    );
   }
 
+  // Every snapshot key belonging to one report id. Always an array — an id
+  // with no snapshots yields an empty one, which is what the delete loop
+  // expects.
   getkeybyReporthistoryID(reportid) {
-    return new Promise<any>((resolve, reject) => {
-
-      const indexedDB = window.indexedDB;
-      const open = indexedDB.open('vulnrepo-db-history', 1);
-
-      open.onupgradeneeded = function () {
-        const db = open.result;
-        db.createObjectStore('reports-history', { autoIncrement: true });
-      };
-
-      open.onsuccess = function () {
-        const db = open.result;
-        const tx = db.transaction('reports-history', 'readwrite');
-        const store = tx.objectStore('reports-history');
-
-        // add, clear, count, delete, get, getAll, getAllKeys, getKey, put
-        const request = store.openCursor();
-        const arr: any = [];
-
-        request.onsuccess = function (evt) {
-
-          const cursor = request.result;
-          if (cursor) {
-            const key = cursor.primaryKey;
-            const value = cursor.value.report_id;
-
-            if (reportid === value) {
-              const finded = { key, value };
-              arr.push(finded);
-            }
-            cursor.continue();
-          } else {
-            // no more results
-            resolve(arr);
-          }
-
-        };
-
-        tx.oncomplete = function () {
-          db.close();
-          resolve({ 'NotFound': 'NOOK' });
-        };
-        request.onerror = function (e) {
-          reject(e);
-        };
-      };
-
-    });
-  }
-
-  deleteReporthistory(item: any) {
-    return new Promise<any>((resolve, reject) => {
-      this.getkeybyReporthistoryID(item.report_id).then(data => {
-        if (data) {
-
-          data.forEach(function (item) {
-
-            // indexeddb communication
-            const indexedDB = window.indexedDB;
-            const open = indexedDB.open('vulnrepo-db-history', 1);
-
-            open.onupgradeneeded = function () {
-              const db = open.result;
-              db.createObjectStore('reports-history', { autoIncrement: true });
-            };
-
-            open.onsuccess = function () {
-              const db = open.result;
-              const tx = db.transaction('reports-history', 'readwrite');
-              const store = tx.objectStore('reports-history');
-
-              store.delete(item.key);
-
-              tx.oncomplete = function () {
-                db.close();
-              };
-            };
-
-          });
-
+    const found: { key: any, value: any }[] = [];
+    return this.scanStore<any>(
+      'history',
+      (key, value) => {
+        if (reportid === value?.report_id) {
+          found.push({ key, value: value.report_id });
         }
-      });
-    });
+      },
+      () => found
+    );
   }
 
-  removeReporthistory(report_id: string) {
-    return new Promise<any>((resolve, reject) => {
+  // Every snapshot of one report. Used to return a promise that never
+  // settled, so `deleteReport`'s `.then()` on it could not fire and a caller
+  // had no way to know the history had actually gone.
+  async deleteReporthistory(item: any): Promise<number> {
+    const keys = await this.getkeybyReporthistoryID(item.report_id);
+    if (!Array.isArray(keys)) { return 0; }
+    for (const entry of keys) {
+      await this.deleteRecord('history', entry.key);
+    }
+    return keys.length;
+  }
 
-      this.getReportsHistory(report_id).then(retdata => {
-        if (retdata.length > 0) {
-
-          retdata.forEach(function (item) {
-
-            this.deleteReporthistory(item).then(data => { });
-          }, this);
-
-        }
-      });
-
-    });
+  // Same thing addressed by id rather than by a snapshot. The old version
+  // looked up every snapshot and then called deleteReporthistory once per
+  // snapshot — and each of those deleted *all* of them — so an n-snapshot
+  // report did n passes of n deletes. One pass does it, and this one resolves.
+  removeReporthistory(report_id: string): Promise<number> {
+    return this.deleteReporthistory({ report_id });
   }
 
 
+  // Append one snapshot. This used to return a promise that never settled and
+  // had no transaction error handler at all, so a write that failed — most
+  // plausibly QuotaExceededError on a database that is never pruned — stopped
+  // history recording silently. It now rejects, and the save path reports it.
   add_report_to_history(value) {
-    return new Promise<any>((resolve, reject) => {
-
-      const indexedDB = window.indexedDB;
-      const open = indexedDB.open('vulnrepo-db-history', 1);
-
-      open.onupgradeneeded = function () {
-        const db = open.result;
-        db.createObjectStore('reports-history', { autoIncrement: true });
-      };
-
-      open.onsuccess = function () {
-        const db = open.result;
-        const tx = db.transaction('reports-history', 'readwrite');
-        const store = tx.objectStore('reports-history');
-
-        store.put(value);
-
-        tx.oncomplete = function () {
-          db.close();
-        };
-      };
-
-    });
+    return this.putRecord('history', value);
   }
 
   getReportsHistory(reportid) {
-    return new Promise<any>((resolve, reject) => {
-
-      const indexedDB = window.indexedDB;
-      const open = indexedDB.open('vulnrepo-db-history', 1);
-
-      open.onupgradeneeded = function () {
-        const db = open.result;
-        db.createObjectStore('reports-history', { autoIncrement: true });
-      };
-
-      open.onsuccess = function () {
-        const db = open.result;
-        const tx = db.transaction('reports-history', 'readwrite');
-        const store = tx.objectStore('reports-history');
-
-        // add, clear, count, delete, get, getAll, getAllKeys, getKey, put
-        const request = store.getAll();
-
-        request.onsuccess = function (evt) {
-
-          const historical_versions = request.result.filter(function (el) {
-            return (el.report_id === reportid);
-          });
-
-          resolve(historical_versions);
-        };
-
-        tx.oncomplete = function () {
-          db.close();
-        };
-        request.onerror = function (e) {
-          reject(e);
-        };
-      };
-
+    return this.withStore<any>('history', 'readonly', (store, resolve, reject) => {
+      const request = store.getAll();
+      request.onsuccess = () => resolve(request.result.filter((el: any) => el.report_id === reportid));
+      request.onerror = (e) => reject(e);
     });
   }
 
   updatereportDB(key, value) {
-    return new Promise<any>((resolve, reject) => {
-
-      const indexedDB = window.indexedDB;
-      const open = indexedDB.open('vulnrepo-db', 1);
-
-      open.onupgradeneeded = function () {
-        const db = open.result;
-        db.createObjectStore('reports', { autoIncrement: true });
-      };
-
-      open.onsuccess = function () {
-        const db = open.result;
-        const tx = db.transaction('reports', 'readwrite');
-        const store = tx.objectStore('reports');
-
-        // add, clear, count, delete, get, getAll, getAllKeys, getKey, put
-        const request = store.put(value, key);
-
-        request.onsuccess = function (evt) {
-          resolve('encrypted:ok');
-        };
-
-        tx.oncomplete = function () {
-          db.close();
-        };
-        request.onerror = function (e) {
-          reject(e);
-        };
-      };
-
+    return this.withStore<any>('reports', 'readwrite', (store, resolve, reject) => {
+      const request = store.put(value, key);
+      request.onerror = (e) => reject(e);
+      // Settled on commit, not on request success: the report is only really
+      // saved once the transaction lands.
+      return () => resolve('encrypted:ok');
     });
   }
 
@@ -1003,7 +805,7 @@ export class IndexeddbService {
        *
        * Do not add report content to this envelope. Anything that belongs to the
        * findings goes inside `encrypted_data`.
-           */
+       */
       const to_update = {
         report_id: reportid,
         report_name: reportname,
@@ -1013,8 +815,19 @@ export class IndexeddbService {
         encrypted_data: ciphertext
       };
 
-      //add to history
-      this.add_report_to_history(to_update).then(_ => { });
+      // Snapshot the version we are about to write. Fire-and-forget by
+      // design — a full history database must not block the save of the
+      // report itself — but no longer silent: this rejects now, and the most
+      // likely reason is a history store that has grown past the origin's
+      // quota, which the user can fix from Settings.
+      this.add_report_to_history(to_update).catch(err => {
+        console.log('history snapshot failed', err);
+        this.snackBar.open(
+          'Report saved, but the history snapshot failed. Browser storage may be full — purge old history in Settings.',
+          'OK',
+          { duration: 8000, panelClass: ['notify-snackbar-fail'] }
+        );
+      });
 
       const retu = await this.updatereportDB(reportorder, to_update);
       if (retu === 'encrypted:ok') {
@@ -1105,30 +918,7 @@ export class IndexeddbService {
   }
 
   cloneReportadd(report: any) {
-    return new Promise<any>((resolve, reject) => {
-      // indexeddb communication
-      const indexedDB = window.indexedDB;
-      const open = indexedDB.open('vulnrepo-db', 1);
-
-      open.onupgradeneeded = function () {
-        const db = open.result;
-        db.createObjectStore('reports', { autoIncrement: true });
-      };
-
-      open.onsuccess = function () {
-        const db = open.result;
-        const tx = db.transaction('reports', 'readwrite');
-        const store = tx.objectStore('reports');
-
-        store.put(report);
-
-        tx.oncomplete = function () {
-          db.close();
-          resolve(true);
-        };
-      };
-
-    });
+    return this.putRecord('reports', report);
   }
 
   encryptKEY(key: string, pass: string): Promise<string> {
@@ -1140,63 +930,14 @@ export class IndexeddbService {
   }
 
   saveKEYinDB(key) {
-    return new Promise<any>((resolve, reject) => {
-      // indexeddb communication
-      const indexedDB = window.indexedDB;
-      const open = indexedDB.open('vulnrepo-api', 1);
-
-      open.onupgradeneeded = function () {
-        const db = open.result;
-        db.createObjectStore('api');
-      };
-
-      open.onsuccess = function () {
-        const db = open.result;
-        const tx = db.transaction('api', 'readwrite');
-        const store = tx.objectStore('api');
-
-        store.put(key, 'vulnrepo-api-vault');
-
-        tx.oncomplete = function () {
-          db.close();
-          resolve(true);
-        };
-      };
-
-    });
+    return this.putRecordAtKey('api', key, 'vulnrepo-api-vault');
   }
 
   retrieveAPIkey() {
-    return new Promise<any>((resolve, reject) => {
-
-      const indexedDB = window.indexedDB;
-      const open = indexedDB.open('vulnrepo-api', 1);
-
-      open.onupgradeneeded = function () {
-        const db = open.result;
-        db.createObjectStore('api', { autoIncrement: true });
-      };
-
-      open.onsuccess = function () {
-        const db = open.result;
-        const tx = db.transaction('api', 'readwrite');
-        const store = tx.objectStore('api');
-
-        // add, clear, count, delete, get, getAll, getAllKeys, getKey, put
-        const request = store.get('vulnrepo-api-vault');
-
-        request.onsuccess = function (evt) {
-          resolve(request.result);
-        };
-
-        tx.oncomplete = function () {
-          db.close();
-        };
-        request.onerror = function (e) {
-          reject(e);
-        };
-      };
-
+    return this.withStore<any>('api', 'readonly', (store, resolve, reject) => {
+      const request = store.get('vulnrepo-api-vault');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = (e) => reject(e);
     });
   }
 
@@ -1317,127 +1058,31 @@ export class IndexeddbService {
   }
 
   saveReportProfileinDB(key) {
-    return new Promise<any>((resolve, reject) => {
-      // indexeddb communication
-      const indexedDB = window.indexedDB;
-      const open = indexedDB.open('vulnrepo-profiles', 1);
-
-      open.onupgradeneeded = function () {
-        const db = open.result;
-        db.createObjectStore('report-profiles', { autoIncrement: true });
-      };
-
-      open.onsuccess = function () {
-        const db = open.result;
-        const tx = db.transaction('report-profiles', 'readwrite');
-        const store = tx.objectStore('report-profiles');
-
-        store.put(key);
-
-        tx.oncomplete = function () {
-          db.close();
-          resolve(true);
-        };
-      };
-
-    });
+    return this.putRecord('profiles', key);
   }
 
+  // Each profile with its store key folded in as `_key`, which is how the
+  // settings page addresses one for edit or delete.
   retrieveReportProfile() {
-    return new Promise<any>((resolve, reject) => {
-
-      const indexedDB = window.indexedDB;
-      const open = indexedDB.open('vulnrepo-profiles', 1);
-
-      open.onupgradeneeded = function () {
-        const db = open.result;
-        db.createObjectStore('report-profiles', { autoIncrement: true });
-      };
-
-      open.onsuccess = function () {
-        const db = open.result;
-        const tx = db.transaction('report-profiles', 'readwrite');
-        const store = tx.objectStore('report-profiles');
-
-        // add, clear, count, delete, get, getAll, getAllKeys, getKey, put
-        const request = store.openCursor();
-        const arr: any = [];
-        request.onsuccess = function (evt) {
-          let cursor = request.result;
-          if (cursor) {
-            let key = cursor.primaryKey;
-            let value = cursor.value;
-            const ret = Object.assign({}, { "_key": key }, value);
-            arr.push(ret)
-            cursor.continue();
-          }
-          else {
-            // no more results
-
-          }
-
-        };
-
-        tx.oncomplete = function () {
-          resolve(arr);
-          db.close();
-        };
-        request.onerror = function (e) {
-          reject(e);
-        };
-      };
-
-    });
+    const arr: any[] = [];
+    return this.scanStore<any>(
+      'profiles',
+      (key, value) => { arr.push(Object.assign({}, { '_key': key }, value)); },
+      () => arr
+    );
   }
 
   getkeybyProfileID(keyid) {
-    return new Promise<any>((resolve, reject) => {
-
-      const indexedDB = window.indexedDB;
-      const open = indexedDB.open('vulnrepo-profiles', 1);
-
-      open.onupgradeneeded = function () {
-        const db = open.result;
-        db.createObjectStore('report-profiles', { autoIncrement: true });
-      };
-
-      open.onsuccess = function () {
-        const db = open.result;
-        const tx = db.transaction('report-profiles', 'readwrite');
-        const store = tx.objectStore('report-profiles');
-
-        // add, clear, count, delete, get, getAll, getAllKeys, getKey, put
-        const request = store.openCursor();
-
-        request.onsuccess = function (evt) {
-
-          const cursor = request.result;
-          if (cursor) {
-            const key = cursor.primaryKey;
-            const value = cursor.value;
-
-            if (key === keyid) {
-              const finded = { key, value };
-              resolve(finded);
-            }
-            cursor.continue();
-          } else {
-            // no more results
-
-          }
-
-        };
-
-        tx.oncomplete = function () {
-          db.close();
-          resolve({ 'NotFound': 'NOOK' });
-        };
-        request.onerror = function (e) {
-          reject(e);
-        };
-      };
-
-    });
+    return this.scanStore<any>(
+      'profiles',
+      (key, value, resolve) => {
+        if (key === keyid) {
+          resolve({ key, value });
+          return false;
+        }
+      },
+      () => ({ 'NotFound': 'NOOK' })
+    );
   }
 
   deleteProfile(item: any) {
@@ -1448,27 +1093,7 @@ export class IndexeddbService {
           if (data.NotFound === 'NOOK') {
             console.log('no locally profile');
           } else {
-            // indexeddb communication
-            const indexedDB = window.indexedDB;
-            const open = indexedDB.open('vulnrepo-profiles', 1);
-
-            open.onupgradeneeded = function () {
-              const db = open.result;
-              db.createObjectStore('report-profiles', { autoIncrement: true });
-            };
-
-            open.onsuccess = function () {
-              const db = open.result;
-              const tx = db.transaction('report-profiles', 'readwrite');
-              const store = tx.objectStore('report-profiles');
-
-              store.delete(data.key);
-
-              tx.oncomplete = function () {
-                db.close();
-                resolve(true);
-              };
-            };
+            this.deleteRecord('profiles', data.key).then(() => resolve(true)).catch(reject);
           }
 
         }
@@ -1477,161 +1102,35 @@ export class IndexeddbService {
   }
 
   updateProfile(newvalue, key) {
-    return new Promise<any>((resolve, reject) => {
-
-      const indexedDB = window.indexedDB;
-      const open = indexedDB.open('vulnrepo-profiles', 1);
-
-      open.onupgradeneeded = function () {
-        const db = open.result;
-        db.createObjectStore('report-profiles', { autoIncrement: true });
-      };
-
-      open.onsuccess = function () {
-        const db = open.result;
-        const tx = db.transaction('report-profiles', 'readwrite');
-        const store = tx.objectStore('report-profiles');
-
-        // add, clear, count, delete, get, getAll, getAllKeys, getKey, put
-        const request = store.put(newvalue, key);
-
-        request.onsuccess = function (evt) {
-          resolve(true);
-        };
-
-        tx.oncomplete = function () {
-          db.close();
-        };
-        request.onerror = function (e) {
-          reject(e);
-        };
-      };
-
-    });
+    return this.putRecordAtKey('profiles', newvalue, key);
   }
 
   saveReportTemplateinDB(item) {
-    return new Promise<any>((resolve, reject) => {
-      // indexeddb communication
-      const indexedDB = window.indexedDB;
-      const open = indexedDB.open('vulnrepo-templates', 1);
-
-      open.onupgradeneeded = function () {
-        const db = open.result;
-        db.createObjectStore('report-templates', { autoIncrement: true });
-      };
-
-      open.onsuccess = function () {
-        const db = open.result;
-        const tx = db.transaction('report-templates', 'readwrite');
-        const store = tx.objectStore('report-templates');
-
-        store.put(item);
-
-        tx.oncomplete = function () {
-          db.close();
-          resolve(true);
-        };
-      };
-
-    });
+    return this.putRecord('templates', item);
   }
 
   retrieveReportTemplates() {
-    return new Promise<any>((resolve, reject) => {
-
-      const indexedDB = window.indexedDB;
-      const open = indexedDB.open('vulnrepo-templates', 1);
-
-      open.onupgradeneeded = function () {
-        const db = open.result;
-        db.createObjectStore('report-templates', { autoIncrement: true });
-      };
-
-      open.onsuccess = function () {
-        const db = open.result;
-        const tx = db.transaction('report-templates', 'readwrite');
-        const store = tx.objectStore('report-templates');
-
-        // add, clear, count, delete, get, getAll, getAllKeys, getKey, put
-        const request = store.openCursor();
-        const arr: any = [];
-        request.onsuccess = function (evt) {
-          let cursor = request.result;
-          if (cursor) {
-            let key = cursor.primaryKey;
-            let value = cursor.value;
-            const ret = Object.assign({}, { "_key": key }, value);
-            arr.push(ret)
-            cursor.continue();
-          }
-          else {
-            // no more results
-
-          }
-
-        };
-
-        tx.oncomplete = function () {
-          resolve(arr);
-          db.close();
-        };
-        request.onerror = function (e) {
-          reject(e);
-        };
-      };
-
-    });
+    const arr: any[] = [];
+    return this.scanStore<any>(
+      'templates',
+      (key, value) => { arr.push(Object.assign({}, { '_key': key }, value)); },
+      () => arr
+    );
   }
 
+  // `value` here is the template title, not the record — deleteTemplate only
+  // needs the key, and the title is what gets logged.
   getkeybyTemplateID(keyid) {
-    return new Promise<any>((resolve, reject) => {
-
-      const indexedDB = window.indexedDB;
-      const open = indexedDB.open('vulnrepo-templates', 1);
-
-      open.onupgradeneeded = function () {
-        const db = open.result;
-        db.createObjectStore('report-templates', { autoIncrement: true });
-      };
-
-      open.onsuccess = function () {
-        const db = open.result;
-        const tx = db.transaction('report-templates', 'readwrite');
-        const store = tx.objectStore('report-templates');
-
-        // add, clear, count, delete, get, getAll, getAllKeys, getKey, put
-        const request = store.openCursor();
-
-        request.onsuccess = function (evt) {
-
-          const cursor = request.result;
-          if (cursor) {
-            const key = cursor.primaryKey;
-            const value = cursor.value.title;
-
-            if (key === keyid) {
-              const finded = { key, value };
-              resolve(finded);
-            }
-            cursor.continue();
-          } else {
-            // no more results
-
-          }
-
-        };
-
-        tx.oncomplete = function () {
-          db.close();
-          resolve({ 'NotFound': 'NOOK' });
-        };
-        request.onerror = function (e) {
-          reject(e);
-        };
-      };
-
-    });
+    return this.scanStore<any>(
+      'templates',
+      (key, value, resolve) => {
+        if (key === keyid) {
+          resolve({ key, value: value?.title });
+          return false;
+        }
+      },
+      () => ({ 'NotFound': 'NOOK' })
+    );
   }
 
   deleteTemplate(item: any) {
@@ -1642,27 +1141,7 @@ export class IndexeddbService {
           if (data.NotFound === 'NOOK') {
             console.log('no locally template');
           } else {
-            // indexeddb communication
-            const indexedDB = window.indexedDB;
-            const open = indexedDB.open('vulnrepo-templates', 1);
-
-            open.onupgradeneeded = function () {
-              const db = open.result;
-              db.createObjectStore('report-templates', { autoIncrement: true });
-            };
-
-            open.onsuccess = function () {
-              const db = open.result;
-              const tx = db.transaction('report-templates', 'readwrite');
-              const store = tx.objectStore('report-templates');
-
-              store.delete(data.key);
-
-              tx.oncomplete = function () {
-                db.close();
-                resolve(true);
-              };
-            };
+            this.deleteRecord('templates', data.key).then(() => resolve(true)).catch(reject);
           }
 
         }
@@ -1672,95 +1151,21 @@ export class IndexeddbService {
 
 
   updateTemplate(newvalue, key) {
-    return new Promise<any>((resolve, reject) => {
-
-      const indexedDB = window.indexedDB;
-      const open = indexedDB.open('vulnrepo-templates', 1);
-
-      open.onupgradeneeded = function () {
-        const db = open.result;
-        db.createObjectStore('report-templates', { autoIncrement: true });
-      };
-
-      open.onsuccess = function () {
-        const db = open.result;
-        const tx = db.transaction('report-templates', 'readwrite');
-        const store = tx.objectStore('report-templates');
-
-        // add, clear, count, delete, get, getAll, getAllKeys, getKey, put
-        const request = store.put(newvalue, key);
-
-        request.onsuccess = function (evt) {
-          resolve(true);
-        };
-
-        tx.oncomplete = function () {
-          db.close();
-        };
-        request.onerror = function (e) {
-          reject(e);
-        };
-      };
-
-    });
+    return this.putRecordAtKey('templates', newvalue, key);
   }
 
   updateAiintegration(newvalue, key) {
-    return new Promise<any>((resolve, reject) => {
-
-      const indexedDB = window.indexedDB;
-      const open = indexedDB.open('vulnrepo-ollama', 1);
-
-      open.onupgradeneeded = function () {
-        const db = open.result;
-        db.createObjectStore('report-ollama', { autoIncrement: false });
-      };
-
-      open.onsuccess = function () {
-        const db = open.result;
-        const tx = db.transaction('report-ollama', 'readwrite');
-        const store = tx.objectStore('report-ollama');
-
-        // add, clear, count, delete, get, getAll, getAllKeys, getKey, put
-        const request = store.put(newvalue, key);
-
-        request.onsuccess = function (evt) {
-          resolve(true);
-        };
-
-        tx.oncomplete = function () {
-          db.close();
-        };
-        request.onerror = function (e) {
-          reject(e);
-        };
-      };
-
-    });
+    return this.putRecordAtKey('ollama', newvalue, key);
   }
 
 
   getAllHistoryEntriesWithKeys(): Promise<{ key: any; entry: any }[]> {
-    return new Promise((resolve, reject) => {
-      const idb = window.indexedDB;
-      const open = idb.open('vulnrepo-db-history', 1);
-      open.onupgradeneeded = () => {
-        open.result.createObjectStore('reports-history', { autoIncrement: true });
-      };
-      open.onsuccess = () => {
-        const db = open.result;
-        const tx = db.transaction('reports-history', 'readonly');
-        const store = tx.objectStore('reports-history');
-        const req = store.openCursor();
-        const arr: { key: any; entry: any }[] = [];
-        req.onsuccess = () => {
-          const cursor = req.result;
-          if (cursor) { arr.push({ key: cursor.primaryKey, entry: cursor.value }); cursor.continue(); }
-        };
-        tx.oncomplete = () => { db.close(); resolve(arr); };
-        req.onerror = (e) => reject(e);
-      };
-    });
+    const arr: { key: any; entry: any }[] = [];
+    return this.scanStore<{ key: any; entry: any }[]>(
+      'history',
+      (key, value) => { arr.push({ key, entry: value }); },
+      () => arr
+    );
   }
 
   // Every save event as metadata only — what /home's activity panel counts.
@@ -1778,67 +1183,38 @@ export class IndexeddbService {
   // never purged; hitting it loses the oldest-written records, not the newest
   // reports, so the panel degrades to a shorter usable window.
   getHistoryActivity(cap: number = 20000): Promise<HistoryActivityEntry[]> {
-    return new Promise<HistoryActivityEntry[]>((resolve, reject) => {
-      const idb = window.indexedDB;
-      const open = idb.open('vulnrepo-db-history', 1);
-      open.onupgradeneeded = () => {
-        open.result.createObjectStore('reports-history', { autoIncrement: true });
-      };
-      open.onsuccess = () => {
-        const db = open.result;
-        const tx = db.transaction('reports-history', 'readonly');
-        const store = tx.objectStore('reports-history');
-        const req = store.openCursor();
-        const out: HistoryActivityEntry[] = [];
-        req.onsuccess = () => {
-          const cursor = req.result;
-          if (!cursor) { return; }
-          const val = cursor.value;
-          const ts = Number(val?.report_lastupdate) || 0;
-          // A snapshot with no usable timestamp cannot be placed on a day, and
-          // one with no report_id cannot be attributed — both are dropped
-          // rather than counted against an arbitrary report or date.
-          if (ts > 0 && val?.report_id) {
-            const stats = val.report_stats;
-            out.push({
-              report_id: val.report_id,
-              report_name: val.report_name || '',
-              ts,
-              total: stats?.total || 0,
-              critical: stats?.critical || 0,
-              high: stats?.high || 0,
-              medium: stats?.medium || 0,
-              low: stats?.low || 0,
-              info: stats?.info || 0
-            });
-          }
-          // Not calling continue() ends the walk; the transaction then
-          // completes normally and resolves with what was gathered.
-          if (out.length >= cap) { return; }
-          cursor.continue();
-        };
-        tx.oncomplete = () => { db.close(); resolve(out); };
-        req.onerror = (e) => reject(e);
-      };
-      open.onerror = (e) => reject(e);
-    });
+    const out: HistoryActivityEntry[] = [];
+    return this.scanStore<HistoryActivityEntry[]>(
+      'history',
+      (_key, val) => {
+        const ts = Number(val?.report_lastupdate) || 0;
+        // A snapshot with no usable timestamp cannot be placed on a day, and
+        // one with no report_id cannot be attributed — both are dropped
+        // rather than counted against an arbitrary report or date.
+        if (ts > 0 && val?.report_id) {
+          const stats = val.report_stats;
+          out.push({
+            report_id: val.report_id,
+            report_name: val.report_name || '',
+            ts,
+            total: stats?.total || 0,
+            critical: stats?.critical || 0,
+            high: stats?.high || 0,
+            medium: stats?.medium || 0,
+            low: stats?.low || 0,
+            info: stats?.info || 0
+          });
+        }
+        // Stopping the walk lets the transaction complete normally, which
+        // resolves with whatever was gathered up to the cap.
+        if (out.length >= cap) { return false; }
+      },
+      () => out
+    );
   }
 
   deleteHistoryByKey(key: any): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const idb = window.indexedDB;
-      const open = idb.open('vulnrepo-db-history', 1);
-      open.onupgradeneeded = () => {
-        open.result.createObjectStore('reports-history', { autoIncrement: true });
-      };
-      open.onsuccess = () => {
-        const db = open.result;
-        const tx = db.transaction('reports-history', 'readwrite');
-        tx.objectStore('reports-history').delete(key);
-        tx.oncomplete = () => { db.close(); resolve(); };
-        tx.onerror = (e) => reject(e);
-      };
-    });
+    return this.deleteRecord('history', key).then(() => undefined);
   }
 
   async purgeOldHistorySnapshots(keepN: number): Promise<number> {
@@ -1861,36 +1237,10 @@ export class IndexeddbService {
   }
 
   getkeybyAiintegration() {
-    return new Promise<any>((resolve, reject) => {
-
-      const indexedDB = window.indexedDB;
-      const open = indexedDB.open('vulnrepo-ollama', 1);
-
-      open.onupgradeneeded = function () {
-        const db = open.result;
-        db.createObjectStore('report-ollama', { autoIncrement: false });
-      };
-
-      open.onsuccess = function () {
-        const db = open.result;
-        const tx = db.transaction('report-ollama', 'readwrite');
-        const store = tx.objectStore('report-ollama');
-
-        // add, clear, count, delete, get, getAll, getAllKeys, getKey, put
-        const request = store.getAll();
-
-        request.onsuccess = function (evt) {
-          resolve(request.result);
-        };
-
-        tx.oncomplete = function () {
-          db.close();
-        };
-        request.onerror = function (e) {
-          reject(e);
-        };
-      };
-
+    return this.withStore<any>('ollama', 'readonly', (store, resolve, reject) => {
+      const request = store.getAll();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = (e) => reject(e);
     });
   }
 

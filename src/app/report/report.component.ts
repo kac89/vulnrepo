@@ -322,6 +322,74 @@ export class ReportComponent implements OnInit, OnDestroy, AfterViewInit {
     return Math.round((closed / vulns.length) * 100);
   }
 
+  // ─── Hero risk posture panel ────────────────────────────────────────
+  // Closed means Fixed or Won't Fix, matching issueProgress above.
+  get findingsClosed(): number {
+    const vulns: any[] = this.decryptedReportDataChanged?.report_vulns ?? [];
+    return vulns.filter(v => v.status === 3 || v.status === 4).length;
+  }
+
+  // An encrypted report knows nothing about its findings yet, so the posture
+  // panel — label included — stays out of the hero until there is either a
+  // decrypted payload to summarise or a wait to report.
+  get heroPostureVisible(): boolean {
+    return !!this.decryptedReportDataChanged
+      || this.api_connection_status
+      || this.report_decryption_in_progress
+      || this.report_encryption_in_progress;
+  }
+
+  // Verdict chip: the worst severity still open, so it answers "what is the
+  // worst thing left to do" rather than "what was ever found here".
+  get riskPosture(): { label: string, key: string } | null {
+    const vulns: any[] = this.decryptedReportDataChanged?.report_vulns ?? [];
+    if (vulns.length === 0) return null;
+    const open = vulns.filter(v => v.status !== 3 && v.status !== 4);
+    if (open.length === 0) return { label: 'All closed', key: 'clear' };
+    for (const sev of this.issueFilterSeverities) {
+      if (open.some(v => v.severity === sev)) {
+        return { label: sev + ' open', key: sev.toLowerCase() };
+      }
+    }
+    return { label: open.length + ' open', key: 'info' };
+  }
+
+  // Donut arcs for the severity mix. Radius 15.9155 gives a circumference of
+  // 100, so dash lengths and offsets are percentages with no extra maths.
+  get severityArcs(): Array<{ name: string, value: number, pct: number, offset: number }> {
+    const total: number = this.decryptedReportDataChanged?.report_vulns?.length ?? 0;
+    const arcs: Array<{ name: string, value: number, pct: number, offset: number }> = [];
+    if (total === 0) return arcs;
+    let acc = 0;
+    for (const sev of this.severitytable) {
+      if (sev.value === 0) continue;
+      const pct = (sev.value / total) * 100;
+      arcs.push({ name: sev.name, value: sev.value, pct, offset: -acc });
+      acc += pct;
+    }
+    return arcs;
+  }
+
+  // The hero legend is the primary way into the issue list: toggle the
+  // severity token the filter bar already understands, then jump to it.
+  filterIssuesBySeverity(severity: string) {
+    this.toggleIssueSeverityToken(severity);
+    setTimeout(() => {
+      const el = document.querySelector('.report-issue-filter-bar');
+      el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 50);
+  }
+
+  // First credited researcher, shown in the hero subline as the report owner.
+  get heroSigner(): string | null {
+    const list: any[] = this.decryptedReportDataChanged?.researcher ?? [];
+    const named = list.filter(r => (r?.reportername || '').trim() || (r?.reporteremail || '').trim());
+    if (named.length === 0) return null;
+    const first = named[0];
+    const label = (first.reportername || '').trim() || (first.reporteremail || '').trim();
+    return named.length > 1 ? `${label} +${named.length - 1}` : label;
+  }
+
   // ─── Asset inventory ────────────────────────────────────────────────
   scopeTabIndex = 0;
 
