@@ -31,76 +31,75 @@
 
   <!-- Hero -->
   <div class="rh">
-    <div class="rh-glow"></div>
-    <div class="rh-grid"></div>
-    <div class="rh-stripe"></div>
+    <div class="rh-body" [class.rh-body--solo]="!heroPostureVisible">
 
-    <div class="rh-body">
+      <!-- Left column: what this engagement is -->
+      <div class="rh-main">
 
-      <!-- Title row -->
-      <div class="rh-title-row">
-        <div class="rh-icon">
-          <img title="VULNRΞPO REPORT" src="assets/issue.png" alt="Report icon">
+        <div class="rh-title-row">
+          <div class="rh-icon">
+            <img title="VULNRΞPO REPORT" src="assets/issue.png" alt="Report icon">
+          </div>
+          <div class="rh-title-block">
+            <h1 class="rh-title">
+              {{reportdesc?.report_name}}
+              @if (decryptedReportDataChanged) {
+              <a class="rh-edit-btn" title="Edit report name" [routerLink]="[]"
+                (click)="editreporttitle(reportdesc)">
+                <mat-icon>edit</mat-icon>
+              </a>
+              }
+            </h1>
+            @if (decryptedReportDataChanged) {
+            <div class="rh-subline">
+              @if (decryptedReportDataChanged.report_metadata?.starttest) {
+              <span class="rh-subline-item">
+                <mat-icon class="rh-subline-icon">event_note</mat-icon>
+                {{ decryptedReportDataChanged.report_metadata.starttest | date:'d MMM' }} &ndash;
+                @if (decryptedReportDataChanged.report_metadata.endtest) {
+                {{ decryptedReportDataChanged.report_metadata.endtest | date:'d MMM y' }}
+                } @else {
+                <span class="rh-subline-dim">ongoing</span>
+                }
+              </span>
+              }
+              @if (assetTotals.total > 0) {
+              <span class="rh-subline-sep" aria-hidden="true">/</span>
+              <span class="rh-subline-item">
+                <mat-icon class="rh-subline-icon">dns</mat-icon>
+                {{ assetTotals.total }} target{{ assetTotals.total === 1 ? '' : 's' }}
+                @if (assetTotals.outOfScope > 0) {
+                <span class="rh-subline-dim">({{ assetTotals.inScope }} in scope)</span>
+                }
+              </span>
+              }
+              @if (heroSigner) {
+              <span class="rh-subline-sep" aria-hidden="true">/</span>
+              <span class="rh-subline-item">
+                <mat-icon class="rh-subline-icon">person_outline</mat-icon>{{ heroSigner }}
+              </span>
+              }
+            </div>
+            }
+          </div>
         </div>
-        <h1 class="rh-title">
-          {{reportdesc?.report_name}}
-          @if (decryptedReportDataChanged) {
-          <a class="rh-edit-btn" title="Edit report name" [routerLink]="[]"
-            (click)="editreporttitle(reportdesc)">
-            <mat-icon>edit</mat-icon>
-          </a>
+
+        <!-- Identity facts -->
+        <dl class="rh-meta">
+          @if (!api_connection_status && !report_decryption_in_progress) {
+          <dt><mat-icon class="rh-meta-icon">fingerprint</mat-icon>ID</dt>
+          <dd>
+            <span class="rh-meta-id">{{reportdesc?.report_id}}</span>
+            @if (report_source_api) {
+            <span class="rh-meta-flag" title="Loaded from remote API">
+              <mat-icon>public</mat-icon>synced
+            </span>
+            }
+          </dd>
           }
-        </h1>
-      </div>
-
-      <!-- Progress states -->
-      @if (api_connection_status) {
-      <div class="rh-progress">
-        <span class="rh-progress-label">API connection — please wait</span>
-        <mat-progress-bar style="width:260px;" color="accent" mode="indeterminate"></mat-progress-bar>
-      </div>
-      }
-      @if (report_decryption_in_progress) {
-      <div class="rh-progress">
-        <span class="rh-progress-label">Decrypting report — please wait</span>
-        <mat-progress-bar style="width:260px;" color="accent" mode="indeterminate"></mat-progress-bar>
-      </div>
-      }
-      @if (report_encryption_in_progress) {
-      <div class="rh-progress">
-        <span class="rh-progress-label">Encrypting report — please wait</span>
-        <mat-progress-bar style="width:260px;" color="accent" mode="indeterminate"></mat-progress-bar>
-      </div>
-      }
-
-      <!-- Meta data-grid -->
-      @if (!api_connection_status) {
-      <div class="rh-meta-grid">
-        @if (!report_decryption_in_progress) {
-        <div class="rh-meta-cell">
-          <span class="rh-meta-label">
-            <mat-icon class="rh-meta-icon">fingerprint</mat-icon>ID
-          </span>
-          <span class="rh-meta-value">
-            {{reportdesc?.report_id}}
-            @if (report_source_api) { <mat-icon class="rh-meta-inline-icon" color="accent">public</mat-icon> }
-          </span>
-        </div>
-        <div class="rh-meta-div"></div>
-        <div class="rh-meta-cell">
-          <span class="rh-meta-label">
-            <mat-icon class="rh-meta-icon">calendar_today</mat-icon>Created
-          </span>
-          <span class="rh-meta-value">{{$safeNavigationMigration(reportdesc?.report_createdate) | date:'mediumDate'}}</span>
-        </div>
-        }
-        @if (decryptedReportDataChanged) {
-        <div class="rh-meta-div"></div>
-        <div class="rh-meta-cell">
-          <span class="rh-meta-label">
-            <mat-icon class="rh-meta-icon">local_offer</mat-icon>Version
-          </span>
-          <span class="rh-meta-value">
+          @if (decryptedReportDataChanged) {
+          <dt><mat-icon class="rh-meta-icon">local_offer</mat-icon>Version</dt>
+          <dd>
             <b class="rh-version-badge">v{{decryptedReportDataChanged?.report_version}}</b>
             <button class="rh-history-btn" (click)="showHistory(reportdesc.report_id)">
               <mat-icon>history</mat-icon>History
@@ -112,66 +111,124 @@
               Draft {{ draftSavedAt | date:'HH:mm' }}
             </span>
             }
-          </span>
-        </div>
-        }
+          </dd>
+          }
+          @if (!api_connection_status && !report_decryption_in_progress) {
+          <dt><mat-icon class="rh-meta-icon">calendar_today</mat-icon>Created</dt>
+          <dd>{{ reportdesc?.report_createdate | date:'medium' }}</dd>
+          }
+        </dl>
       </div>
-      }
 
-      <!-- Combined findings + remediation stat row -->
-      @if (decryptedReportDataChanged && decryptedReportDataChanged.report_vulns.length > 0) {
-      <div class="rh-stats">
-        <div class="rh-stats-findings">
-          <span class="rh-stats-label">
-            <mat-icon>bug_report</mat-icon>Findings
-          </span>
-          <span class="rh-stats-total">{{ decryptedReportDataChanged.report_vulns.length }}</span>
-          <div class="report-severity-strip">
-            @for (sev of severitytable; track sev) {
-            @if (sev.value > 0) {
-            <span class="report-sev-pill sev-{{ sev.name | lowercase }}">
-              <span class="report-sev-count">{{ sev.value }}</span>
-              {{ sev.name }}
-            </span>
+      <!-- Right column: how bad it is. Nothing is known about the findings
+           until the report is decrypted, so a locked report shows no panel. -->
+      @if (heroPostureVisible) {
+      <aside class="rh-posture">
+        <div class="rh-posture-head">
+          <span class="rh-posture-label">Risk posture</span>
+          @if (riskPosture && !api_connection_status && !report_decryption_in_progress) {
+          <span class="rh-verdict rh-verdict--{{ riskPosture.key }}">{{ riskPosture.label }}</span>
+          }
+        </div>
+
+        @if (api_connection_status || report_decryption_in_progress || report_encryption_in_progress) {
+        <!-- Busy: only this panel degrades, the left column stays readable -->
+        <div class="rh-posture-busy">
+          <span class="rh-posture-busy-label">
+            @if (api_connection_status) {
+            API connection — please wait
+            } @else if (report_decryption_in_progress) {
+            Decrypting report — please wait
+            } @else {
+            Encrypting report — please wait
             }
+          </span>
+          <mat-progress-bar color="accent" mode="indeterminate"></mat-progress-bar>
+          <div class="rh-posture-skel" aria-hidden="true">
+            <span style="width:70%;"></span>
+            <span style="width:90%;"></span>
+            <span style="width:55%;"></span>
+          </div>
+        </div>
+        } @else if (decryptedReportDataChanged && decryptedReportDataChanged.report_vulns.length > 0) {
+        <div class="rh-donut-row">
+          <div class="rh-donut">
+            <svg viewBox="0 0 36 36" role="img"
+              [attr.aria-label]="decryptedReportDataChanged.report_vulns.length + ' findings by severity'">
+              <circle class="rh-donut-rail" cx="18" cy="18" r="15.9155"></circle>
+              @for (arc of severityArcs; track arc.name) {
+              <circle class="rh-donut-arc rh-donut-arc--{{ arc.name | lowercase }}" cx="18" cy="18" r="15.9155"
+                [attr.stroke-dasharray]="arc.pct + ' ' + (100 - arc.pct)" [attr.stroke-dashoffset]="arc.offset">
+              </circle>
+              }
+            </svg>
+            <div class="rh-donut-center">
+              <b>{{ decryptedReportDataChanged.report_vulns.length }}</b>
+              <small>findings</small>
+            </div>
+          </div>
+
+          <!-- Legend doubles as the severity filter for the issue list below -->
+          <div class="rh-sev-list">
+            @for (sev of severitytable; track sev.name) {
+            <button type="button" class="rh-sev-row rh-sev-row--{{ sev.name | lowercase }}"
+              [class.rh-sev-row--active]="isIssueSeverityActive(sev.name)" [disabled]="sev.value === 0"
+              [attr.aria-pressed]="isIssueSeverityActive(sev.name)"
+              [title]="sev.value === 0 ? 'No ' + sev.name + ' findings' : (isIssueSeverityActive(sev.name) ? 'Remove ' + sev.name + ' filter' : 'Show only ' + sev.name + ' findings')"
+              (click)="filterIssuesBySeverity(sev.name)">
+              <i class="rh-sev-dot" aria-hidden="true"></i>
+              <span class="rh-sev-name">{{ sev.name }}</span>
+              <b class="rh-sev-count">{{ sev.value }}</b>
+            </button>
             }
           </div>
         </div>
-        <span class="rh-stats-divider" aria-hidden="true"></span>
-        <div class="rh-stats-remediation">
-          <span class="rh-stats-label">
-            <mat-icon>check_circle_outline</mat-icon>Remediation
-          </span>
+
+        <div class="rh-posture-rem">
+          <div class="rh-posture-rem-head">
+            <span class="rh-posture-label">Remediated</span>
+            <span class="rh-rem-value">
+              {{ issueProgress }}%
+              <span class="rh-rem-of">{{ findingsClosed }}/{{ decryptedReportDataChanged.report_vulns.length }}</span>
+            </span>
+          </div>
           <div class="rh-remediation-track">
             <div class="rh-remediation-fill" [style.width.%]="issueProgress"
               [class.rh-remediation-fill--done]="issueProgress === 100"></div>
           </div>
-          <span class="rh-remediation-pct">{{ issueProgress }}%</span>
         </div>
-      </div>
-      }
-
-      <!-- Save action bar -->
-      @if (decryptedReportDataChanged) {
-      <div class="rh-action-bar">
-        <div class="rh-action-meta">
-          @if (reportdesc?.report_lastupdate !== '' && reportdesc?.report_lastupdate !== 0 && lastsavereportdata == '')
-          {
-          @if (!youhaveunsavedchanges && savemsg) {
-          <span>{{savemsg}}</span><br>
-          }
-          Last release: <b><i>{{$safeNavigationMigration(reportdesc?.report_lastupdate) | date:'medium'}}</i></b>
-          }
-          @if (lastsavereportdata !== '') {
-          @if (!youhaveunsavedchanges && savemsg) {
-          <span>{{savemsg}}</span><br>
-          }
-          Last release: <b style="color:#4ade80;"><i>{{lastsavereportdata | date:'medium'}}</i></b>
-          }
+        } @else if (decryptedReportDataChanged) {
+        <div class="rh-posture-empty">
+          <mat-icon>playlist_add</mat-icon>
+          <span>No findings recorded yet</span>
         </div>
-      </div>
+        }
+      </aside>
       }
     </div>
+
+    <!-- Release state -->
+    @if (decryptedReportDataChanged) {
+    <div class="rh-action-bar">
+      <div class="rh-action-meta">
+        @if (youhaveunsavedchanges) {
+        <span class="rh-unsaved">
+          <mat-icon>edit_note</mat-icon>
+          Unsaved changes — release v{{ decryptedReportDataChanged.report_version + 1 }} to publish them
+        </span>
+        } @else {
+        @if (savemsg) {
+        <span class="rh-savemsg">{{savemsg}}</span>
+        }
+        @if (lastsavereportdata !== '') {
+        Last release <b class="rh-fresh">{{lastsavereportdata | date:'medium'}}</b>
+        } @else if (reportdesc?.report_lastupdate !== '' && reportdesc?.report_lastupdate !== 0) {
+        Last release <b>{{reportdesc?.report_lastupdate | date:'medium'}}</b>
+        }
+        }
+      </div>
+    </div>
+    }
   </div>
 
   <!-- Sections -->

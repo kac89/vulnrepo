@@ -259,59 +259,43 @@ $rh-border:     rgba(255, 255, 255, 0.07);
 $rh-text:       #f0f0f0;
 $rh-text-muted: rgba(255, 255, 255, 0.38);
 
+// Two-column hero: the left column says what the engagement is, the right
+// panel says how bad it is. The panel's severity legend is also the severity
+// filter for the issue list, so the summary doubles as navigation.
 .rh {
   position: relative;
   overflow: hidden;
   background: $rh-surface;
   border: 1px solid $rh-border;
-  border-left: 3px solid $rh-green;
-  border-radius: 14px;
+  border-radius: 12px;
   margin: 28px 0;
 }
 
-.rh-glow {
-  position: absolute;
-  top: -40px;
-  left: -20px;
-  width: 420px;
-  height: 260px;
-  background: radial-gradient(ellipse 55% 65% at 0% 0%, rgba(74,222,128,0.09), transparent 70%);
-  pointer-events: none;
-  z-index: 0;
-}
-
-.rh-grid {
-  position: absolute;
-  inset: 0;
-  background-image: radial-gradient(circle, rgba(255,255,255,0.045) 1px, transparent 1px);
-  background-size: 22px 22px;
-  pointer-events: none;
-  z-index: 0;
-}
-
-.rh-stripe {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 1px;
-  height: 100%;
-  background: linear-gradient(to bottom, $rh-green 0%, rgba(74,222,128,0.25) 60%, transparent 100%);
-  pointer-events: none;
-  z-index: 1;
-}
-
 .rh-body {
-  position: relative;
-  z-index: 2;
-  padding: 32px 32px 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  align-items: stretch;
+
+  // No posture panel (report still encrypted): drop the empty track rather
+  // than leave 300px of dead space beside the title.
+  &--solo { grid-template-columns: minmax(0, 1fr); }
+}
+
+.rh-main {
+  padding: 24px 26px;
+  min-width: 0;
 }
 
 // ── Title row ─────────────────────────────────────────────────
 .rh-title-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 14px;
-  margin-bottom: 24px;
+  margin-bottom: 20px;
+}
+
+.rh-title-block {
+  min-width: 0;
 }
 
 .rh-icon {
@@ -319,50 +303,48 @@ $rh-text-muted: rgba(255, 255, 255, 0.38);
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
   border-radius: 10px;
   background: $rh-surface-2;
   border: 1px solid rgba(74,222,128,0.18);
   box-shadow: 0 0 0 3px rgba(74,222,128,0.05);
 
   img {
-    width: 26px;
-    height: 26px;
+    width: 24px;
+    height: 24px;
     display: block;
   }
 }
 
 .rh-title {
-  margin: 0;
-  font-size: clamp(1.35rem, 3vw, 2rem);
+  margin: 0 0 6px;
+  font-size: clamp(1.25rem, 2.6vw, 1.75rem);
   font-weight: 800;
   letter-spacing: -0.03em;
   line-height: 1.2;
-  background: linear-gradient(110deg, #ffffff 0%, rgba(255,255,255,0.62) 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
+  color: #fff;
+  // Block, not flex: a long report name has to wrap as text with the edit
+  // affordance trailing the last word, not break onto a line of its own.
+  display: block;
+  text-wrap: balance;
 }
 
 .rh-edit-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  vertical-align: middle;
+  margin: -2px 0 0 6px;
+  width: 26px;
+  height: 26px;
   border-radius: 6px;
   color: $rh-text-muted;
   background: transparent;
-  -webkit-text-fill-color: initial;
   text-decoration: none;
   transition: color 0.18s ease, background 0.18s ease;
 
-  mat-icon { font-size: 16px; width: 16px; height: 16px; }
+  mat-icon { font-size: 15px; width: 15px; height: 15px; }
 
   &:hover, &:focus-visible {
     color: $rh-green;
@@ -372,85 +354,95 @@ $rh-text-muted: rgba(255, 255, 255, 0.38);
   }
 }
 
-// ── Progress state ────────────────────────────────────────────
-.rh-progress {
-  margin-bottom: 20px;
-}
-
-.rh-progress-label {
-  display: block;
-  font-size: 0.8rem;
-  color: $rh-text-muted;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  margin-bottom: 8px;
-  font-family: ui-monospace, 'Cascadia Code', 'Fira Code', monospace;
-}
-
-// ── Meta data-grid ────────────────────────────────────────────
-.rh-meta-grid {
+// Engagement window / targets / researcher — facts the hero used to omit.
+.rh-subline {
   display: flex;
-  align-items: stretch;
+  align-items: center;
+  gap: 8px;
   flex-wrap: wrap;
-  margin-bottom: 22px;
-  background: $rh-surface-2;
-  border: 1px solid $rh-border;
-  border-radius: 8px;
-  width: fit-content;
-  max-width: 100%;
-  overflow: hidden;
-}
-
-.rh-meta-cell {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 3px;
-  padding: 10px 18px;
-  min-height: 52px;
-}
-
-.rh-meta-div {
-  width: 1px;
-  background: $rh-border;
-  flex-shrink: 0;
-  margin: 8px 0;
-}
-
-.rh-meta-label {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 0.7rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: $rh-text-muted;
   font-family: ui-monospace, 'Cascadia Code', 'Fira Code', monospace;
+  font-size: 0.72rem;
+  color: rgba(255, 255, 255, 0.5);
 }
 
-.rh-meta-icon {
-  font-size: 11px !important;
-  width: 11px !important;
-  height: 11px !important;
+.rh-subline-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.rh-subline-icon {
+  font-size: 12px !important;
+  width: 12px !important;
+  height: 12px !important;
   color: $rh-green;
-  opacity: 0.8;
+  opacity: 0.75;
 }
 
-.rh-meta-value {
-  display: flex;
+.rh-subline-sep { opacity: 0.3; }
+.rh-subline-dim { color: $rh-text-muted; }
+
+// ── Identity facts ────────────────────────────────────────────
+.rh-meta {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 9px 18px;
+  align-items: baseline;
+  margin: 0;
+
+  dt {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-family: ui-monospace, 'Cascadia Code', 'Fira Code', monospace;
+    font-size: 0.65rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: $rh-text-muted;
+  }
+
+  dd {
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-family: ui-monospace, 'Cascadia Code', 'Fira Code', monospace;
+    font-size: 0.8rem;
+    color: $rh-text;
+    font-variant-numeric: tabular-nums;
+    min-width: 0;
+  }
+}
+
+// Same weight as the subline icons, so the two label voices read as one set.
+.rh-meta-icon {
+  font-size: 12px !important;
+  width: 12px !important;
+  height: 12px !important;
+  flex: none;
+  color: $rh-green;
+  opacity: 0.75;
+}
+
+.rh-meta-id {
+  word-break: break-all;
+}
+
+.rh-meta-flag {
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 0.875rem;
-  font-weight: 600;
-  color: $rh-text;
-  font-family: ui-monospace, 'Cascadia Code', 'Fira Code', monospace;
-}
+  gap: 3px;
+  font-size: 0.7rem;
+  color: $rh-text-muted;
 
-.rh-meta-inline-icon {
-  font-size: 14px !important;
-  width: 14px !important;
-  height: 14px !important;
-  vertical-align: middle;
+  mat-icon {
+    font-size: 13px !important;
+    width: 13px !important;
+    height: 13px !important;
+    color: $rh-green;
+  }
 }
 
 .rh-version-badge {
@@ -468,7 +460,7 @@ $rh-text-muted: rgba(255, 255, 255, 0.38);
   border: 1px solid $rh-border;
   background: transparent;
   color: $rh-text-muted;
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   cursor: pointer;
   font-family: inherit;
   transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
@@ -506,82 +498,281 @@ $rh-text-muted: rgba(255, 255, 255, 0.38);
   color: var(--vr-accent);
 }
 
-// ── Combined findings + remediation stat row ──────────────────
-.rh-stats {
+// ── Risk posture panel ────────────────────────────────────────
+.rh-posture {
   display: flex;
-  align-items: center;
-  gap: 18px;
-  flex-wrap: wrap;
-  margin-bottom: 18px;
-  padding: 10px 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-
-  .report-severity-strip { margin-top: 0; }
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+  background: $rh-surface-2;
+  border-left: 1px solid $rh-border;
 }
 
-.rh-stats-findings,
-.rh-stats-remediation {
+.rh-posture-head {
   display: flex;
   align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rh-posture-label {
+  font-family: ui-monospace, 'Cascadia Code', 'Fira Code', monospace;
+  font-size: 0.65rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: $rh-text-muted;
+}
+
+// Worst severity still open — form carries the state as well as the word.
+.rh-verdict {
+  font-family: ui-monospace, 'Cascadia Code', 'Fira Code', monospace;
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  border-radius: 4px;
+  padding: 3px 8px;
+  white-space: nowrap;
+
+  &--critical { color: var(--sev-critical); background: rgba(var(--sev-critical-rgb), 0.1); border: 1px solid rgba(var(--sev-critical-rgb), 0.34); }
+  &--high     { color: var(--sev-high);     background: rgba(var(--sev-high-rgb), 0.1);     border: 1px solid rgba(var(--sev-high-rgb), 0.34); }
+  &--medium   { color: var(--sev-medium);   background: rgba(var(--sev-medium-rgb), 0.08);  border: 1px solid rgba(var(--sev-medium-rgb), 0.3); }
+  &--low      { color: var(--sev-low);      background: rgba(var(--sev-low-rgb), 0.08);     border: 1px solid rgba(var(--sev-low-rgb), 0.3); }
+  &--info     { color: var(--sev-info);     background: rgba(var(--sev-info-rgb), 0.1);     border: 1px solid rgba(var(--sev-info-rgb), 0.32); }
+  &--clear    { color: var(--vr-accent);    background: rgba(var(--vr-accent-rgb), 0.1);    border: 1px solid rgba(var(--vr-accent-rgb), 0.34); }
+}
+
+.rh-donut-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.rh-donut {
+  position: relative;
+  width: 84px;
+  height: 84px;
+  flex: none;
+
+  svg {
+    width: 100%;
+    height: 100%;
+    transform: rotate(-90deg);
+  }
+}
+
+.rh-donut-rail,
+.rh-donut-arc {
+  fill: none;
+  stroke-width: 3.6;
+}
+
+.rh-donut-rail { stroke: rgba(255, 255, 255, 0.07); }
+
+.rh-donut-arc {
+  stroke-linecap: butt;
+
+  &--critical { stroke: var(--sev-critical); }
+  &--high     { stroke: var(--sev-high); }
+  &--medium   { stroke: var(--sev-medium); }
+  &--low      { stroke: var(--sev-low); }
+  &--info     { stroke: var(--sev-info); }
+}
+
+.rh-donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.05;
+  pointer-events: none;
+
+  b {
+    font-size: 1.3rem;
+    font-weight: 700;
+    color: #fff;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  small {
+    font-family: ui-monospace, 'Cascadia Code', 'Fira Code', monospace;
+    font-size: 0.53rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: $rh-text-muted;
+  }
+}
+
+.rh-sev-list {
+  display: grid;
+  gap: 3px;
+  flex: 1;
   min-width: 0;
 }
 
-.rh-stats-findings { flex: 1 1 auto; }
-.rh-stats-remediation { flex: 0 1 320px; min-width: 220px; }
-
-.rh-stats-label {
-  display: inline-flex;
+.rh-sev-row {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 5px;
-  font-size: 0.75rem;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  color: $rh-text-muted;
+  gap: 8px;
+  width: 100%;
+  padding: 2px 5px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.7);
   font-family: ui-monospace, 'Cascadia Code', 'Fira Code', monospace;
-  white-space: nowrap;
+  font-size: 0.72rem;
+  text-align: left;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 
-  mat-icon { font-size: 14px; width: 14px; height: 14px; opacity: 0.7; }
+  .rh-sev-count {
+    font-weight: 700;
+    color: #fff;
+  }
+
+  &:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.05);
+    color: #fff;
+  }
+
+  &:focus-visible {
+    outline: 2px solid $rh-green;
+    outline-offset: 1px;
+  }
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.4;
+  }
+
+  &--critical .rh-sev-dot { background: var(--sev-critical); }
+  &--high     .rh-sev-dot { background: var(--sev-high); }
+  &--medium   .rh-sev-dot { background: var(--sev-medium); }
+  &--low      .rh-sev-dot { background: var(--sev-low); }
+  &--info     .rh-sev-dot { background: var(--sev-info); }
+
+  // Active = this severity is currently filtering the issue list.
+  &--active {
+    background: rgba(255, 255, 255, 0.06);
+    color: #fff;
+    border-color: rgba(255, 255, 255, 0.14);
+  }
+
+  &--critical.rh-sev-row--active { border-color: rgba(var(--sev-critical-rgb), 0.5); }
+  &--high.rh-sev-row--active     { border-color: rgba(var(--sev-high-rgb), 0.5); }
+  &--medium.rh-sev-row--active   { border-color: rgba(var(--sev-medium-rgb), 0.5); }
+  &--low.rh-sev-row--active      { border-color: rgba(var(--sev-low-rgb), 0.5); }
+  &--info.rh-sev-row--active     { border-color: rgba(var(--sev-info-rgb), 0.5); }
 }
 
-.rh-stats-total {
-  font-size: 1.05rem;
-  font-weight: 700;
-  color: rgba(255, 255, 255, 0.92);
-  letter-spacing: 0.02em;
+.rh-sev-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  display: block;
+}
+
+.rh-sev-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rh-posture-rem-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.rh-rem-value {
+  font-family: ui-monospace, 'Cascadia Code', 'Fira Code', monospace;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: $rh-green;
   font-variant-numeric: tabular-nums;
 }
 
-.rh-stats-divider {
-  width: 1px;
-  align-self: stretch;
-  background: rgba(255, 255, 255, 0.08);
-  margin: 0 2px;
+.rh-rem-of {
+  color: $rh-text-muted;
+  font-weight: 400;
 }
 
-@media (max-width: 760px) {
-  .rh-stats { flex-direction: column; align-items: stretch; gap: 14px; }
-  .rh-stats-divider { display: none; }
-  .rh-stats-remediation { flex-basis: auto; }
+// Busy state: the panel degrades, the identity column stays readable.
+.rh-posture-busy {
+  display: grid;
+  gap: 10px;
 }
 
-// ── Action bar ────────────────────────────────────────────────
+.rh-posture-busy-label {
+  font-family: ui-monospace, 'Cascadia Code', 'Fira Code', monospace;
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: $rh-text-muted;
+}
+
+.rh-posture-skel {
+  display: grid;
+  gap: 8px;
+
+  span {
+    height: 10px;
+    border-radius: 3px;
+    background: linear-gradient(90deg,
+      rgba(255,255,255,0.05), rgba(255,255,255,0.1), rgba(255,255,255,0.05));
+    background-size: 200% 100%;
+    animation: rh-skel-shimmer 1.4s linear infinite;
+  }
+}
+
+@keyframes rh-skel-shimmer {
+  0%   { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rh-posture-skel span { animation: none; }
+}
+
+.rh-posture-empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 0;
+  font-family: ui-monospace, 'Cascadia Code', 'Fira Code', monospace;
+  font-size: 0.72rem;
+  color: $rh-text-muted;
+
+  mat-icon {
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+    opacity: 0.7;
+  }
+}
+
+// ── Release state footer ──────────────────────────────────────
 .rh-action-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin: 0 -32px;
-  padding: 16px 32px;
-  border-top: 1px solid $border-color;
+  padding: 12px 26px;
+  border-top: 1px solid $rh-border;
   background: rgba(255,255,255,0.015);
   flex-wrap: wrap;
 }
 
 .rh-action-meta {
-  font-size: 0.78rem;
+  font-size: 0.74rem;
   color: $rh-text-muted;
   font-family: ui-monospace, 'Cascadia Code', 'Fira Code', monospace;
   letter-spacing: 0.02em;
@@ -589,6 +780,40 @@ $rh-text-muted: rgba(255, 255, 255, 0.38);
   min-width: 0;
 
   b, i { color: rgba(255,255,255,0.85); }
+}
+
+.rh-fresh { color: $rh-green !important; }
+
+.rh-savemsg {
+  color: rgba(255, 255, 255, 0.7);
+
+  &::after {
+    content: "·";
+    opacity: 0.4;
+    margin: 0 6px;
+  }
+}
+
+.rh-unsaved {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--sev-medium);
+
+  mat-icon {
+    font-size: 14px;
+    width: 14px;
+    height: 14px;
+  }
+}
+
+@media (max-width: 860px) {
+  .rh-body { grid-template-columns: minmax(0, 1fr); }
+
+  .rh-posture {
+    border-left: 0;
+    border-top: 1px solid $rh-border;
+  }
 }
 
 @keyframes rh-save-pulse {
@@ -1387,68 +1612,31 @@ mat-paginator {
   .report-sticky-bar { top: 48px; } // mobile toolbar is 48px
 }
 
-// ── Severity summary strip ────────────────────────────────────
-.report-severity-strip {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 14px;
-}
-
-.report-sev-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 10px 3px 6px;
-  border-radius: 20px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-  border: 1px solid transparent;
-}
-
-.report-sev-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  font-size: 0.72rem;
-  font-weight: 700;
-  padding: 0 4px;
-}
-
+// ── Severity colour classes (issue editor severity buttons) ───
 .sev-critical {
   color: var(--sev-critical);
   border-color: rgba(var(--sev-critical-rgb), 0.3);
   background: rgba(var(--sev-critical-rgb), 0.08);
-  .report-sev-count { background: var(--sev-critical); color: #fff; }
 }
 .sev-high {
   color: var(--sev-high);
   border-color: rgba(var(--sev-high-rgb), 0.3);
   background: rgba(var(--sev-high-rgb), 0.08);
-  .report-sev-count { background: var(--sev-high); color: #fff; }
 }
 .sev-medium {
   color: var(--sev-medium);
   border-color: rgba(var(--sev-medium-rgb), 0.3);
   background: rgba(var(--sev-medium-rgb), 0.07);
-  .report-sev-count { background: var(--sev-medium); color: #000; }
 }
 .sev-low {
   color: var(--sev-low);
   border-color: rgba(var(--sev-low-rgb), 0.3);
   background: rgba(var(--sev-low-rgb), 0.08);
-  .report-sev-count { background: var(--sev-low); color: #000; }
 }
 .sev-info {
   color: var(--sev-info);
   border-color: rgba(var(--sev-info-rgb), 0.3);
   background: rgba(var(--sev-info-rgb), 0.08);
-  .report-sev-count { background: var(--sev-info); color: #fff; }
 }
 
 // ── Issue filter bar ──────────────────────────────────────────
