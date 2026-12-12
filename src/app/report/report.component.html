@@ -1185,6 +1185,13 @@
                         Merge ({{ selectedIssues.length }})
                       </button>
                       }
+                      @if (selectedIssues.length >= 2) {
+                      <button class="sel-btn sel-btn--accent" (click)="autoMergeSelected()"
+                        title="Detect duplicates in selection and merge each group automatically">
+                        <mat-icon>auto_awesome_motion</mat-icon>
+                        Auto-merge ({{ selectedIssues.length }})
+                      </button>
+                      }
                         <button class="sel-btn sel-btn--accent" (click)="deselectall()">
                         <mat-icon>done_all</mat-icon>
                         Unselect ({{ selectedIssues.length }})

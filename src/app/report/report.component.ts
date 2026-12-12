@@ -1462,6 +1462,184 @@ export class ReportComponent implements OnInit, OnDestroy, AfterViewInit {
 
   }
 
+  // ── Auto-merge ──────────────────────────────────────────────────────────────
+  // One-click: detect duplicate clusters inside the current selection, fold each
+  // cluster into its own parent issue and drop the leftovers. No dialog.
+
+  private readonly autoMergeSeverityRank: Record<string, number> = {
+    'Critical': 5, 'High': 4, 'Medium': 3, 'Low': 2, 'Info': 1
+  };
+
+  autoMergeSelected() {
+
+    const vulns = this.decryptedReportDataChanged.report_vulns;
+
+    const issues = this.selectedIssues
+      .map(i => i.data)
+      .filter(d => vulns.indexOf(d) !== -1)
+      .sort((a, b) => vulns.indexOf(a) - vulns.indexOf(b));
+
+    if (issues.length < 2) { return; }
+
+    const groups = this.buildAutoMergeGroups(issues);
+
+    if (groups.length === 0) {
+      this.snackBar.open('No duplicate issues found in selection', 'OK', { duration: 3000 });
+      return;
+    }
+
+    let removed = 0;
+
+    groups.forEach(group => {
+      const parent = this.pickAutoMergeParent(group);
+
+      group.forEach(child => {
+        if (child === parent) { return; }
+
+        const index: number = vulns.indexOf(child);
+        if (index === -1) { return; }
+
+        this.mergeIssueInto(parent, child);
+        vulns.splice(index, 1);
+        removed++;
+        this.addtochangelog('Auto-merge issue: ' + child.title + ' -> ' + parent.title);
+      });
+    });
+
+    this.afterDetectionNow();
+    this.deselectall();
+    this.doStats();
+
+    this.snackBar.open(
+      'Auto-merged ' + removed + ' issue' + (removed !== 1 ? 's' : '') +
+      ' into ' + groups.length + ' issue' + (groups.length !== 1 ? 's' : ''),
+      'OK', { duration: 4000, panelClass: ['notify-snackbar-success'] }
+    );
+
+  }
+
+  // Clusters selected issues by normalized title, bridged by a shared CVE.
+  // Issues without a partner (and untitled ones) are never touched.
+  private buildAutoMergeGroups(issues: any[]): any[][] {
+
+    const groups: any[][] = [];
+    const byTitle = new Map<string, any[]>();
+    const byCve = new Map<string, any[]>();
+
+    issues.forEach(issue => {
+
+      const titleKey = this.normalizeIssueTitle(issue.title);
+      const cveKey = (issue.cve || '').toString().toLowerCase().trim();
+
+      let group = (titleKey ? byTitle.get(titleKey) : undefined) ?? (cveKey ? byCve.get(cveKey) : undefined);
+
+      if (!group) {
+        group = [];
+        groups.push(group);
+      }
+
+      group.push(issue);
+
+      if (titleKey && !byTitle.has(titleKey)) { byTitle.set(titleKey, group); }
+      if (cveKey && !byCve.has(cveKey)) { byCve.set(cveKey, group); }
+    });
+
+    return groups.filter(g => g.length > 1);
+  }
+
+  // "SQL Injection (example.com)" and "SQL injection - /admin/login" collapse to
+  // the same key, so per-host findings from an import group together.
+  private normalizeIssueTitle(title: string): string {
+    return (title || '')
+      .toString()
+      .toLowerCase()
+      .replace(/\s*\([^()]*\)\s*$/, '')
+      .replace(/\s+[-–—:]\s*\/\S*$/, '')
+      .replace(/[\s.:;,–—-]+$/, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  // Most severe / best documented issue wins; ties keep report order.
+  private pickAutoMergeParent(group: any[]): any {
+    return group.reduce((best, cur) => this.isBetterMergeParent(cur, best) ? cur : best);
+  }
+
+  private isBetterMergeParent(a: any, b: any): boolean {
+
+    const sev = (this.autoMergeSeverityRank[a.severity] || 0) - (this.autoMergeSeverityRank[b.severity] || 0);
+    if (sev !== 0) { return sev > 0; }
+
+    const cvss = (parseFloat(a.cvss) || 0) - (parseFloat(b.cvss) || 0);
+    if (cvss !== 0) { return cvss > 0; }
+
+    const status = (a.status || 1) - (b.status || 1);
+    if (status !== 0) { return status < 0; }
+
+    const desc = (a.desc || '').length - (b.desc || '').length;
+    if (desc !== 0) { return desc > 0; }
+
+    return false;
+  }
+
+  // Parent keeps its own identity (title, severity, cvss, cve, status, date);
+  // only the evidence fields grow, and every one of them is de-duplicated.
+  private mergeIssueInto(parent: any, child: any) {
+
+    parent.desc = this.mergeTextBlocks(parent.desc, child.desc);
+    parent.poc = this.mergeTextBlocks(parent.poc, child.poc);
+    parent.ref = this.mergeTextLines(parent.ref, child.ref);
+
+    parent.files = this.mergeListByKey(parent.files, child.files,
+      (f: any) => f?.sha256checksum || ((f?.title || '') + '|' + (f?.size || '')));
+
+    parent.tags = this.mergeListByKey(parent.tags, child.tags,
+      (t: any) => (t?.name || '').toString().toLowerCase().trim());
+
+    parent.bounty = this.mergeListByKey(parent.bounty, child.bounty,
+      (b: any) => JSON.stringify(b));
+  }
+
+  private mergeTextBlocks(parentValue: string, childValue: string): string {
+    const blocks = this.splitTextBlocks(parentValue);
+    this.splitTextBlocks(childValue).forEach(block => {
+      if (!blocks.includes(block)) { blocks.push(block); }
+    });
+    return blocks.join('\n\n');
+  }
+
+  private splitTextBlocks(value: string): string[] {
+    return (value || '').toString().split(/\n{2,}/).map(b => b.trim()).filter(Boolean);
+  }
+
+  private mergeTextLines(parentValue: string, childValue: string): string {
+    const lines = this.splitTextLines(parentValue);
+    this.splitTextLines(childValue).forEach(line => {
+      if (!lines.includes(line)) { lines.push(line); }
+    });
+    return lines.join('\n');
+  }
+
+  private splitTextLines(value: string): string[] {
+    return (value || '').toString().split('\n').map(l => l.trim()).filter(Boolean);
+  }
+
+  private mergeListByKey(parentList: any[], childList: any[], keyOf: (item: any) => string): any[] {
+
+    const merged = Array.isArray(parentList) ? parentList : [];
+    const seen = new Set(merged.map(keyOf));
+
+    (Array.isArray(childList) ? childList : []).forEach(item => {
+      const key = keyOf(item);
+      if (!seen.has(key)) {
+        seen.add(key);
+        merged.push(item);
+      }
+    });
+
+    return merged;
+  }
+
   selectall() {
 
     this.pok = 1;
