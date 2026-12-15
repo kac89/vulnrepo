@@ -133,7 +133,6 @@ export class ReportComponent implements OnInit, OnDestroy, AfterViewInit {
   textarea_click: any;
   selectedIssues: any[] = [];
   ReportProfilesList: any[] = [];
-  scopePreviewHTML = [];
   RaportsTags: any[] = [];
   pok = 0;
   prev_height = 190;
@@ -264,6 +263,9 @@ export class ReportComponent implements OnInit, OnDestroy, AfterViewInit {
 
   applyIssueFilter() {
     this.pageIndex = 0;
+    // The widget keeps its own pageIndex; leaving it on the old page desyncs the
+    // next (page) event from the slice shown here.
+    if (this.paginator) { this.paginator.pageIndex = 0; }
     const parsed = this.issueFilterService.parse(this.issueFilterQuery);
     this.issueFilterError = parsed.error;
     this.issueFilterPills = this.issueFilterService.describe(parsed.ast);
@@ -286,6 +288,16 @@ export class ReportComponent implements OnInit, OnDestroy, AfterViewInit {
 
   get hasAnySeverityFilter(): boolean {
     return this.issueFilterSeverities.some(sev => this.isIssueSeverityActive(sev));
+  }
+
+  get issueFilterActive(): boolean {
+    return this.issueFilterQuery.trim().length > 0;
+  }
+
+  // Drag-reorder writes a new absolute order into report_vulns, which only
+  // makes sense when every issue is on screen to be ordered against.
+  get issueReorderDisabled(): boolean {
+    return this.issueFilterActive;
   }
 
   clearIssueFilter() {
@@ -1640,39 +1652,43 @@ export class ReportComponent implements OnInit, OnDestroy, AfterViewInit {
     return merged;
   }
 
+  /**
+   * Wraps issues in the `{index, data}` shape the bulk dialogs expect. `index`
+   * is the position in report_vulns (not in the filtered view) so it cannot
+   * point at the wrong issue; every consumer resolves `data` by identity.
+   */
+  private selectIssues(issues: any[]) {
+    const vulns: any[] = this.decryptedReportDataChanged?.report_vulns ?? [];
+    const positions = new Map<any, number>(vulns.map((v, ind) => [v, ind]));
+
+    this.selectedIssues = issues.map(element => ({
+      "index": positions.get(element) ?? -1,
+      "data": element,
+    }));
+    this.pok = this.selectedIssues.length > 0 ? 1 : 0;
+  }
+
+  // Selects what the user can actually see. Selecting the whole report while a
+  // filter narrowed the list to a handful made "Select all → Remove" delete
+  // every issue in the report.
   selectall() {
-
-    this.pok = 1;
-    this.selectedIssues = [];
-
-
-
-    this.decryptedReportDataChanged.report_vulns.forEach((element, ind) => {
-
-      this.selectedIssues.push({ "index": ind, "data": element });
-
-    });
-
-
+    this.selectIssues(this.getFilteredVulns());
   }
 
   selectBySeverity(severity: string) {
-
-    this.pok = 1;
-    this.selectedIssues = [];
-
-    this.decryptedReportDataChanged.report_vulns.forEach((element, ind) => {
-      if (element.severity === severity) {
-        this.selectedIssues.push({ "index": ind, "data": element });
-      }
-    });
-
+    this.selectIssues(this.getFilteredVulns().filter(element => element.severity === severity));
   }
 
+  // Count the button reports, so "Select all (3)" cannot be mistaken for the
+  // whole report when a filter is active.
+  get selectableIssueCount(): number {
+    return this.getFilteredVulns().length;
+  }
+
+  // Scoped to the filtered view for the same reason selectBySeverity() is —
+  // a menu entry that would select nothing should not be offered.
   hasSeverityInReport(severity: string): boolean {
-    return this.decryptedReportDataChanged?.report_vulns?.some(
-      (el: any) => el.severity === severity
-    );
+    return this.getFilteredVulns().some((el: any) => el.severity === severity);
   }
 
   deselectall() {
@@ -1892,8 +1908,22 @@ Sample code here\n\
     const filtered = this.getFilteredVulns();
     this.issesTable = new MatTableDataSource(filtered);
     this.issesTable.paginator = this.paginator;
+    this.clampIssuePageIndex(filtered.length);
     this.selectedResult = filtered.slice(this.pageIndex * this.pageSize, this.pageIndex * this.pageSize + this.pageSize);
 
+  }
+
+  /**
+   * Keeps pageIndex inside the available pages. Without this, deleting the last
+   * few issues while on a later page left a blank list with no way back — the
+   * same clamp displayedAssets() already applies to the asset table.
+   */
+  private clampIssuePageIndex(total: number) {
+    const totalPages = Math.max(1, Math.ceil(total / this.pageSize));
+    if (this.pageIndex >= totalPages) {
+      this.pageIndex = totalPages - 1;
+      if (this.paginator) { this.paginator.pageIndex = this.pageIndex; }
+    }
   }
 
   setHeatmapRange(mode: 'window' | '12w' | 'all') {
@@ -2090,7 +2120,9 @@ Sample code here\n\
       this.pageIndex = event.pageIndex;
     }
 
-    this.selectedResult = this.getFilteredVulns().slice(this.pageIndex * this.pageSize, this.pageIndex * this.pageSize + this.pageSize);
+    const filtered = this.getFilteredVulns();
+    this.clampIssuePageIndex(filtered.length);
+    this.selectedResult = filtered.slice(this.pageIndex * this.pageSize, this.pageIndex * this.pageSize + this.pageSize);
     return event;
 
   }
@@ -2261,10 +2293,26 @@ Sample code here\n\
     }
   }
 
+  // `selectedResult` is a page slice of the filtered set, so the event indices
+  // are positions *within that slice* — never positions in report_vulns. Both
+  // endpoints are translated back by identity, otherwise a drag on page 2 (or
+  // under an active filter) silently reorders two unrelated issues.
   drop(event: CdkDragDrop<string[]>) {
-    moveItemInArray(this.decryptedReportDataChanged.report_vulns, event.previousIndex, event.currentIndex);
+    if (event.previousIndex === event.currentIndex) { return; }
+
+    const vulns: any[] = this.decryptedReportDataChanged?.report_vulns ?? [];
+    const moved = this.selectedResult[event.previousIndex];
+    const target = this.selectedResult[event.currentIndex];
+
+    const from: number = vulns.indexOf(moved);
+    const to: number = vulns.indexOf(target);
+    if (from === -1 || to === -1) { return; }
+
+    moveItemInArray(vulns, from, to);
     moveItemInArray(this.selectedResult, event.previousIndex, event.currentIndex);
-    moveItemInArray(this.scopePreviewHTML, event.previousIndex, event.currentIndex);
+    // Reordering the array keeps its reference, so no KeyValueDiffer sees it —
+    // flag the change explicitly, the way dropKanban() does for status moves.
+    this.sureYouWanttoLeave();
   }
 
   copyIssueMarkdown(issue: any): void {
@@ -2530,50 +2578,38 @@ Sample code here\n\
     return this.RaportsTags
   }
 
-  sortbycvss() {
+  /**
+   * Sorts report_vulns itself — in place, so the array reference survives for
+   * the KeyValueDiffers — then lets doStats() rebuild the filtered page slice.
+   * Sorting only the visible `selectedResult` slice, as this used to, reordered
+   * one page and was discarded by the next doStats().
+   */
+  private applyIssueSort(compare: (a: any, b: any) => number) {
+    const vulns: any[] = this.decryptedReportDataChanged?.report_vulns ?? [];
+    if (vulns.length < 2) { return; }
+
     this.deselectall();
-    //this.decryptedReportDataChanged.report_vulns = this.decryptedReportDataChanged.report_vulns.sort((a, b) => b.cvss - a.cvss);
-    this.selectedResult = this.selectedResult.sort((a, b) => b.cvss - a.cvss);
+    vulns.sort(compare);
+
+    // A re-sort invalidates the reader's position, so go back to the first page
+    // and keep the paginator widget in step with pageIndex.
+    this.pageIndex = 0;
+    if (this.paginator) { this.paginator.pageIndex = 0; }
+
+    this.sureYouWanttoLeave();
+    this.doStats();
+  }
+
+  sortbycvss() {
+    // CVSS is stored as a string; parseFloat keeps unscored issues (''/undefined)
+    // at 0 instead of poisoning every comparison with NaN.
+    this.applyIssueSort((a, b) => (parseFloat(b.cvss) || 0) - (parseFloat(a.cvss) || 0));
   }
 
   sortbyseverity() {
-
-    this.deselectall();
-
-    const critical: any[] = [];
-
-    const high: any[] = [];
-
-    const medium: any[] = [];
-
-    const low: any[] = [];
-
-    const info: any[] = [];
-
-    for (const [key, value] of Object.entries(this.decryptedReportDataChanged.report_vulns)) {
-
-      if (value) {
-        if (value["severity"] === "Critical") {
-          critical.push(value);
-        } else if (value["severity"] === "High") {
-          high.push(value);
-        } else if (value["severity"] === "Medium") {
-          medium.push(value);
-        } else if (value["severity"] === "Low") {
-          low.push(value);
-        } else if (value["severity"] === "Info") {
-          info.push(value);
-        }
-      }
-
-    }
-
-    const merge = [...critical, ...high, ...medium, ...low, ...info];
-
-    this.decryptedReportDataChanged.report_vulns = merge;
-
-    this.selectedResult = merge.slice(0, this.pageSize);
-
+    const rank: Record<string, number> = { Critical: 0, High: 1, Medium: 2, Low: 3, Info: 4 };
+    const rankOf = (v: any): number => rank[v?.severity] ?? 5;
+    this.applyIssueSort((a, b) => rankOf(a) - rankOf(b));
   }
 
   addCustomcontent(item) {

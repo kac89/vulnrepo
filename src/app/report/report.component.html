@@ -883,8 +883,10 @@
             @for (dec_data of selectedResult; track dec_data; let i = $index) {
             <mat-expansion-panel class="issue-panel issue-panel--{{dec_data.severity | lowercase}}"
               (opened)="panelOpenState = true" (closed)="panelOpenState = false" cdkDrag
+              [cdkDragDisabled]="issueReorderDisabled"
               (paste)="onPasteAttach($event, dec_data)">
-              <mat-expansion-panel-header cdkDragHandle>
+              <mat-expansion-panel-header cdkDragHandle
+                [title]="issueReorderDisabled ? 'Clear the filter to reorder issues' : 'Drag to reorder'">
                 <mat-panel-title>
                   <div style="white-space: nowrap;">
                     <mat-checkbox [checked]="checkcheckbox(i)" (change)="toggle(i,$event.checked)"
@@ -1145,9 +1147,10 @@
                   <div class="sel-actions-row">
                     <div class="sel-actions-left">
                       @if (selectedIssues.length > 1) {
-                      <button class="sel-btn sel-btn--accent" (click)="selectall()">
+                      <button class="sel-btn sel-btn--accent" (click)="selectall()"
+                        [title]="issueFilterActive ? 'Select the ' + selectableIssueCount + ' issues matching the current filter' : 'Select every issue in the report'">
                         <mat-icon>done_all</mat-icon>
-                        Select all
+                        Select all ({{ selectableIssueCount }})
                       </button>
                       }
                       @if (selectedIssues.length > 1) {
