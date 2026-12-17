@@ -49,6 +49,7 @@ export class AppComponent implements OnInit, OnDestroy {
   dialogRef: MatDialogRef<DialogAboutComponent>;
   lockSecondsRemaining: number | null = null;
   private keyVaultSub: Subscription;
+  private lockedSub: Subscription;
   private lockTimerSub: Subscription;
   private lockWarningSub: Subscription;
   private lockWarningSnackRef: MatSnackBarRef<TextOnlySnackBar> | null = null;
@@ -82,6 +83,18 @@ export class AppComponent implements OnInit, OnDestroy {
   constructor(public route: ActivatedRoute, private snackBar: MatSnackBar, public router: Router, public sessionsub: SessionstorageserviceService, private indexeddbService: IndexeddbService, public dialog: MatDialog, private keyVault: KeyVaultService, public pwa: PwaService) {
     this.keyVaultSub = this.keyVault.change$.subscribe(() => {
       this.getopenreports();
+    });
+
+    // A lock wipes the keys under whatever the user was doing, so every dialog
+    // on screen is now looking at data that no longer exists — an export
+    // integrity receipt, an issue editor, a half-filled import. Tear them all
+    // down here, centrally, before the report view reacts to change$ and puts
+    // the security-key prompt back up on /report/<id>; otherwise that prompt
+    // opens *underneath* whatever was already there and the user is stuck
+    // staring at a stale dialog over a locked report.
+    this.lockedSub = this.keyVault.locked$.subscribe(() => {
+      this.dismissLockWarning();
+      this.dialog.closeAll();
     });
 
     this.pwaSubs.add(this.pwa.offlineReady$.subscribe(v => {
@@ -312,6 +325,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.subscription.unsubscribe();
     this.getunsavedchang.unsubscribe();
     if (this.keyVaultSub) this.keyVaultSub.unsubscribe();
+    if (this.lockedSub) this.lockedSub.unsubscribe();
     if (this.lockTimerSub) this.lockTimerSub.unsubscribe();
     if (this.lockWarningSub) this.lockWarningSub.unsubscribe();
     this.pwaSubs.unsubscribe();

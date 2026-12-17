@@ -92,6 +92,9 @@ export class ReportComponent implements OnInit, OnDestroy, AfterViewInit {
   private objDiffersResearcher: Array<KeyValueDiffer<string, any>>;
   private requireKeyPromise: Promise<string | null> | null = null;
   private vaultSub!: Subscription;
+  // Bumped on every lock of this report. Async export pipelines snapshot it on
+  // entry and bail out when it has moved (see lockedSince).
+  private lockEpoch = 0;
   public pieChartData: number[] = [0, 0, 0, 0, 0];
   public pieChartType = 'pie';
   public pieChartPlugins = [];
@@ -865,6 +868,7 @@ export class ReportComponent implements OnInit, OnDestroy, AfterViewInit {
       if (!this.decryptedReportDataChanged) return;
       if (this.report_id && this.keyVault.has(this.report_id)) return;
 
+      this.lockEpoch++;
       this.decryptedReportData = null;
       this.decryptedReportDataChanged = null;
       this.report_decryption_in_progress = false;
@@ -1777,6 +1781,18 @@ export class ReportComponent implements OnInit, OnDestroy, AfterViewInit {
       console.log('The security key dialog was closed');
     });
 
+  }
+
+  /**
+   * True when this report locked (auto-lock or "Lock now") since `epoch` was
+   * taken. An export runs through several async hops — key derivation, template
+   * and asset fetches, DOCX packing — and the idle timer can fire while any of
+   * them is in flight. Carrying on past that point would read plaintext that is
+   * already wiped and then raise the export-integrity dialog over the re-locked
+   * report, so the pipelines abandon the export on this instead.
+   */
+  private lockedSince(epoch: number): boolean {
+    return this.lockEpoch !== epoch;
   }
 
   private requireKey(reportId: string): Promise<string | null> {
@@ -3506,6 +3522,7 @@ Info       | ${sevCounts.Info}\n\n`;
   }
 
   async DownloadDOCX(report_info): Promise<void> {
+    const epoch = this.lockEpoch;
     this.showspinner();
 
     // The document build below is synchronous and blocks the thread, so give the
@@ -3516,19 +3533,21 @@ Info       | ${sevCounts.Info}\n\n`;
     );
 
     try {
-      await this.buildDOCX(report_info);
+      await this.buildDOCX(report_info, epoch);
     } finally {
       this.hidespinner();
     }
   }
 
-  private async buildDOCX(report_info): Promise<void> {
+  private async buildDOCX(report_info, epoch: number): Promise<void> {
     // Lazy-load the DOCX writer; keeps ~1 MB out of the initial bundle.
     const {
       AlignmentType, Document, ExternalHyperlink, Footer, Header, Packer,
       PageBreak, HeadingLevel, ImageRun, PageNumber, NumberFormat, Paragraph,
       TextRun, TableOfContents, Table, TableCell, TableRow, WidthType,
     } = await import('docx');
+
+    if (this.lockedSince(epoch)) return;
 
     const data = this.decryptedReportDataChanged;
 
@@ -3980,6 +3999,7 @@ Info       | ${sevCounts.Info}\n\n`;
     });
 
     const blob = await Packer.toBlob(doc);
+    if (this.lockedSince(epoch)) return;
     this.utilsService.downloadWithIntegrity(
       blob,
       `${report_info.report_name} ${report_info.report_id} (vulnrepo.com).docx`
@@ -4031,6 +4051,7 @@ Info       | ${sevCounts.Info}\n\n`;
 
 
   async DownloadHTMLv2(report_info, encrypted, type_dep, encpass): Promise<void> {
+    const epoch = this.lockEpoch;
     this.showspinner();
     const json = {
       "report_name": report_info.report_name,
@@ -4069,6 +4090,7 @@ Info       | ${sevCounts.Info}\n\n`;
     if (encpass === 'userepokey') {
       const repoKey = await this.requireKey(report_info.report_id);
       if (!repoKey) {
+        this.hidespinner();
         this.snackBar.open('Security key required to export encrypted report.', 'OK', {
           duration: 4000,
           panelClass: ['notify-snackbar-fail']
@@ -4082,6 +4104,8 @@ Info       | ${sevCounts.Info}\n\n`;
 
 
     this.http.get('/assets/html_report_v3_template.html?v=' + new Date(), { responseType: 'text' }).subscribe(res => {
+
+      if (this.lockedSince(epoch)) { this.hidespinner(); return; }
 
       if (this.decryptedReportDataChanged.report_settings.report_css !== '') {
         const safeCss = this.sanitizeReportCss(this.decryptedReportDataChanged.report_settings.report_css);
@@ -4128,6 +4152,7 @@ Info       | ${sevCounts.Info}\n\n`;
                 }).add(() => {
                   res = res.replace("<depscripts></depscripts>", js_String);
                   js_String = "";
+                  if (this.lockedSince(epoch)) { this.hidespinner(); return; }
                   this.DownloadHTMLreportv2(res, encrypted, ciphertext, json, report_info);
                 });
 

@@ -38,6 +38,13 @@ export class KeyVaultService implements OnDestroy {
   private warningSubject = new Subject<boolean>();
   public readonly warning$: Observable<boolean> = this.warningSubject.asObservable();
 
+  // Fires right after a lock has wiped the keys — idle timeout, tab hidden, or
+  // an explicit "Lock now" — and deliberately *before* change$, so global UI can
+  // tear down whatever the lock invalidated (open dialogs above all) before the
+  // holders of decrypted data react and re-prompt for a key.
+  private lockedSubject = new Subject<void>();
+  public readonly locked$: Observable<void> = this.lockedSubject.asObservable();
+
   private prelockHandlers = new Set<() => void>();
 
   constructor() {
@@ -141,6 +148,7 @@ export class KeyVaultService implements OnDestroy {
     // A handler's get()/getApiVault() runs through resetIdle() and re-arms the
     // timers; drop them again now that there is nothing left to lock.
     this.cancelTimers();
+    this.lockedSubject.next();
     this.changeSubject.next(null);
     this.idleResetAtSubject.next(null);
   }
@@ -293,6 +301,7 @@ export class KeyVaultService implements OnDestroy {
     // A handler's get() call runs through resetIdle() and re-arms the timers;
     // drop them again now that there is nothing left to lock.
     this.cancelTimers();
+    this.lockedSubject.next();
     this.changeSubject.next(null);
     this.idleResetAtSubject.next(null);
   };
