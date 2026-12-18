@@ -1545,33 +1545,37 @@
         </mat-card-header>
         <mat-card-content>
 
-          <!-- Timeline view -->
-          @if (listchangelog && listchangelog.length > 0) {
-          <div class="changelog-timeline">
-            @for (item of listchangelog | slice:0:changelogLimit; track $index; let last = $last) {
-            <div class="changelog-entry"
-              [class.changelog-entry--release]="item.version === decryptedReportDataChanged.report_version"
-              [class.changelog-entry--last]="last && changelogLimit >= listchangelog.length">
-              <div class="changelog-entry-line">
-                <div class="changelog-entry-dot"
-                  [class.changelog-entry-dot--release]="item.version === decryptedReportDataChanged.report_version"
-                  [class.changelog-entry-dot--old]="item.version !== decryptedReportDataChanged.report_version"></div>
-              </div>
-              <div class="changelog-entry-body">
-                <div class="changelog-entry-meta">
-                  <div class="changelog-entry-meta-left">
-                    @if (item.version) {
-                    <span class="changelog-version-badge">
-                      <mat-icon>new_releases</mat-icon>
-                      v{{ item.version }}
-                    </span>
-                    }
-                    <span class="changelog-entry-date">
-                      <mat-icon>schedule</mat-icon>
-                      {{ item.date | date:'MMM d, y · HH:mm' }}
-                    </span>
-                  </div>
-                  <div class="changelog-entry-actions">
+          <!-- Release groups -->
+          @if (changelogGroups && changelogGroups.length > 0) {
+          <div class="changelog-groups">
+            @for (group of changelogGroups | slice:0:changelogGroupLimit; track group.key) {
+            <div class="changelog-group"
+              [class.changelog-group--release]="group.isCurrent"
+              [class.changelog-group--open]="changelogExpanded.has(group.key)">
+              <button type="button" class="changelog-group-head" (click)="toggleChangelogGroup(group.key)"
+                [attr.aria-expanded]="changelogExpanded.has(group.key)"
+                [attr.aria-label]="group.label + ', ' + group.entries.length + ' entries'">
+                <mat-icon class="changelog-group-chevron">chevron_right</mat-icon>
+                <span class="changelog-group-version">{{ group.label }}</span>
+                @if (group.isCurrent) {
+                <span class="changelog-group-pill">current</span>
+                }
+                <span class="changelog-group-span">
+                  {{ group.entries.length }} {{ group.entries.length === 1 ? 'change' : 'changes' }}
+                  @if (group.from !== group.to) {
+                  · {{ group.from | date:'MMM d' }} – {{ group.to | date:'MMM d' }}
+                  } @else {
+                  · {{ group.to | date:'MMM d' }}
+                  }
+                </span>
+              </button>
+              @if (changelogExpanded.has(group.key)) {
+              <div class="changelog-group-body">
+                @for (item of group.entries; track $index) {
+                <div class="changelog-item">
+                  <span class="changelog-item-time">{{ item.date | date:'MMM d · HH:mm' }}</span>
+                  <p class="changelog-item-desc">{{ item.desc }}</p>
+                  <span class="changelog-item-actions">
                     <button mat-icon-button class="changelog-action-btn" (click)="editchangelog(item)"
                       title="Edit entry" aria-label="Edit entry">
                       <mat-icon>edit</mat-icon>
@@ -1580,19 +1584,20 @@
                       (click)="removefromchangelog(item)" title="Delete entry" aria-label="Delete entry">
                       <mat-icon>delete_outline</mat-icon>
                     </button>
-                  </div>
+                  </span>
                 </div>
-                <p class="changelog-entry-desc">{{ item.desc }}</p>
+                }
               </div>
+              }
             </div>
             }
           </div>
-          @if (changelogLimit < listchangelog.length) {
+          @if (changelogGroupLimit < changelogGroups.length) {
           <div class="changelog-load-more">
-            <button mat-stroked-button class="changelog-load-more-btn" (click)="changelogLimit = changelogLimit + 5">
+            <button mat-stroked-button class="changelog-load-more-btn" (click)="changelogGroupLimit = changelogGroupLimit + 6">
               <mat-icon>unfold_more</mat-icon>
-              Load older entries
-              <span class="changelog-load-more-count">({{ listchangelog.length - changelogLimit }} remaining)</span>
+              Load older releases
+              <span class="changelog-load-more-count">({{ changelogGroups.length - changelogGroupLimit }} remaining)</span>
             </button>
           </div>
           }

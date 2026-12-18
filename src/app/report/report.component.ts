@@ -103,7 +103,11 @@ export class ReportComponent implements OnInit, OnDestroy, AfterViewInit {
   displayedColumns: string[] = ['date', 'desc', 'settings'];
   dataSource = new MatTableDataSource();
   listchangelog: any[];
-  changelogLimit = 5;
+  // Changelog is rendered grouped by release (see buildChangelogGroups).
+  changelogGroups: any[] = [];
+  changelogGroupLimit = 6;
+  changelogExpanded = new Set<string>();
+  private changelogSeenGroups = new Set<string>();
 
   @ViewChild("textareaheight") textareaheight: ElementRef;
   @ViewChild('paginatorIssues') paginator: MatPaginator;
@@ -1907,7 +1911,7 @@ Sample code here\n\
     this.buildHeatmap();
 
     this.listchangelog = [...this.decryptedReportData.report_changelog].sort((a, b) => b.date - a.date);
-    this.changelogLimit = 5;
+    this.buildChangelogGroups();
     this.dataSource = new MatTableDataSource(this.decryptedReportData.report_changelog);
     this.dataSource.sort = this.sort;
     this.dataSource.paginator = this.paginator2;
@@ -2800,6 +2804,100 @@ Sample code here\n\
 
   }
 
+
+  /**
+   * Collapse the flat changelog into one group per release.
+   *
+   * Entries carry a free-text `version`: addtochangelog stamps the current
+   * report_version on every save, while the creation entry written by
+   * IndexeddbService and anything added by hand may leave it empty. Those
+   * unversioned entries are folded into the release that shipped them — the
+   * first one dated at or after the entry — and anything newer than every
+   * release belongs to the version the report is sitting on now.
+   *
+   * Group order follows the flat list: newest entry first. Expansion state is
+   * carried across rebuilds (doStats runs on every save) so a toggle survives,
+   * and a group seen for the first time opens when it is the current release.
+   */
+  buildChangelogGroups() {
+    const entries = this.listchangelog || [];
+    const currentVersion = String(this.decryptedReportDataChanged?.report_version ?? 0);
+
+    const versionOf = (item: any) =>
+      (item.version === undefined || item.version === null || item.version === '')
+        ? null
+        : String(item.version);
+
+    // Releases oldest-first, so an unversioned entry can find the release that
+    // shipped it.
+    const released = entries
+      .filter(item => versionOf(item) !== null)
+      .slice()
+      .sort((a, b) => a.date - b.date);
+
+    const byKey = new Map<string, any>();
+
+    for (const item of entries) {
+      let version = versionOf(item);
+
+      if (version === null) {
+        const shippedIn = released.find(release => release.date >= item.date);
+        version = shippedIn ? versionOf(shippedIn) : currentVersion;
+      }
+
+      const key = 'v' + version;
+
+      let group = byKey.get(key);
+      if (!group) {
+        group = {
+          key,
+          version,
+          label: 'v' + version,
+          entries: [],
+          from: item.date,
+          to: item.date,
+          isCurrent: version === currentVersion
+        };
+        byKey.set(key, group);
+      }
+
+      group.entries.push(item);
+      if (item.date < group.from) { group.from = item.date; }
+      if (item.date > group.to) { group.to = item.date; }
+    }
+
+    const groups = Array.from(byKey.values()).sort((a, b) => b.to - a.to);
+
+    // Drop keys that no longer exist, otherwise expansion state leaks between
+    // reports opened in the same session and after a changelog wipe.
+    const live = new Set(groups.map(group => group.key));
+    for (const key of Array.from(this.changelogSeenGroups)) {
+      if (!live.has(key)) {
+        this.changelogSeenGroups.delete(key);
+        this.changelogExpanded.delete(key);
+      }
+    }
+
+    for (const group of groups) {
+      if (!this.changelogSeenGroups.has(group.key)) {
+        this.changelogSeenGroups.add(group.key);
+        if (group.isCurrent) {
+          this.changelogExpanded.add(group.key);
+        }
+      }
+    }
+
+    this.changelogGroups = groups;
+    this.changelogGroupLimit = 6;
+  }
+
+  toggleChangelogGroup(key: string) {
+    if (this.changelogExpanded.has(key)) {
+      this.changelogExpanded.delete(key);
+    } else {
+      this.changelogExpanded.add(key);
+    }
+  }
 
   addchangelog() {
     const dialogRef = this.dialog.open(DialogChangelogComponent, {
