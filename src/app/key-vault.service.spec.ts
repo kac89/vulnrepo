@@ -6,17 +6,17 @@ const VAULT_MODE_KEY = 'VULNREPO-KEY-VAULT-MODE';
 const SS_KEY_PREFIX  = 'VULNREPO-SECKEY-';
 const SS_VAULT_KEY   = 'VULNREPO-API-VAULT';
 
+function build(mode: 'memory' | 'session'): KeyVaultService {
+  localStorage.setItem(VAULT_MODE_KEY, mode);
+  TestBed.resetTestingModule();
+  TestBed.configureTestingModule({ providers: [KeyVaultService] });
+  return TestBed.inject(KeyVaultService);
+}
+
 // Covers lockNow() only — the explicit "Lock now" path added for the home
 // status bar. It is deliberately not clearAll(), and the difference only shows
 // in session mode, so that is what these assert.
 describe('KeyVaultService · lockNow', () => {
-
-  function build(mode: 'memory' | 'session'): KeyVaultService {
-    localStorage.setItem(VAULT_MODE_KEY, mode);
-    TestBed.resetTestingModule();
-    TestBed.configureTestingModule({ providers: [KeyVaultService] });
-    return TestBed.inject(KeyVaultService);
-  }
 
   afterEach(() => {
     localStorage.removeItem(VAULT_MODE_KEY);
@@ -117,5 +117,63 @@ describe('KeyVaultService · lockNow', () => {
     sub.unsubscribe();
 
     expect(seen).toEqual([]);
+  });
+});
+
+// locked$ is what lets global UI tear down on a lock. AppComponent closes every
+// open dialog on it, while the report view re-prompts for a key on change$, so
+// these cover that it fires at all and that it fires first.
+describe('KeyVaultService · locked$', () => {
+
+  afterEach(() => {
+    localStorage.removeItem(VAULT_MODE_KEY);
+    sessionStorage.clear();
+  });
+
+  // Subscribed to change$ first on purpose: the ordering below comes from the
+  // emission order in the service, not from who subscribed when. Reverse it and
+  // the security-key prompt would open and then immediately be closed again.
+  it('fires before change$ on an explicit lock', () => {
+    const vault = build('memory');
+    vault.set('r1', 'pass-one');
+
+    const order: string[] = [];
+    const changeSub = vault.change$.subscribe(() => order.push('change'));
+    const lockedSub = vault.locked$.subscribe(() => order.push('locked'));
+
+    vault.lockNow();
+
+    changeSub.unsubscribe();
+    lockedSub.unsubscribe();
+
+    expect(order).toEqual(['locked', 'change']);
+  });
+
+  // The auto-lock path the export-integrity dialog was surviving.
+  it('fires when the tab is hidden', () => {
+    const vault = build('memory');
+    vault.set('r1', 'pass-one');
+
+    let locks = 0;
+    const sub = vault.locked$.subscribe(() => { locks++; });
+
+    spyOnProperty(document, 'visibilityState', 'get').and.returnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+
+    sub.unsubscribe();
+
+    expect(locks).toBe(1);
+    expect(vault.has('r1')).toBeFalse();
+  });
+
+  it('stays quiet when there was nothing to lock', () => {
+    const vault = build('memory');
+
+    let locks = 0;
+    const sub = vault.locked$.subscribe(() => { locks++; });
+    vault.lockNow();
+    sub.unsubscribe();
+
+    expect(locks).toBe(0);
   });
 });

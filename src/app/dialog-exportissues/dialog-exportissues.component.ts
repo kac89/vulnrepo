@@ -1,5 +1,5 @@
 import { Component, OnInit, Inject, ElementRef, ChangeDetectionStrategy } from '@angular/core';
-import { MatDialogRef, MAT_DIALOG_DATA } from '@angular/material/dialog';
+import { MatDialogRef, MatDialogState, MAT_DIALOG_DATA } from '@angular/material/dialog';
 import { MatTooltip } from '@angular/material/tooltip';
 import { CryptoUtilsService } from '../crypto-utils.service';
 import { UtilsService } from '../utils.service';
@@ -510,6 +510,10 @@ this.curlcmd = `curl \
       const json = JSON.stringify(this.data);
       // Encrypt
       const ciphertext = await this.cryptoUtils.encrypt(json, pass);
+
+      // An auto-lock during the derive closes this dialog out from under us;
+      // don't raise the integrity receipt over the re-locked report.
+      if (this.dialogRef.getState() !== MatDialogState.OPEN) return;
 
       const blob = new Blob([ciphertext], { type: 'text/plain;charset=utf-8' });
       this.utilsService.downloadWithIntegrity(blob, 'VULNREPO issues export.vuln');
