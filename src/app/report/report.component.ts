@@ -2793,6 +2793,27 @@ Sample code here\n\
 
   }
 
+  // A researcher is "complete" when every credit detail the export can carry is filled in.
+  isResearcherComplete(item): boolean {
+    if (!item) { return false; }
+    return !!((item.reportername || '').trim()
+      && (item.reporteremail || '').trim()
+      && (item.reportersocial || '').trim()
+      && (item.reporterwww || '').trim());
+  }
+
+  incompleteResearchers(): number {
+    const list = this.decryptedReportDataChanged?.researcher || [];
+    return list.filter(item => !this.isResearcherComplete(item)).length;
+  }
+
+  researcherInitials(name: string): string {
+    const parts = (name || '').trim().split(/\s+/).filter(Boolean);
+    if (!parts.length) { return '?'; }
+    if (parts.length === 1) { return parts[0].substring(0, 2).toUpperCase(); }
+    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  }
+
   removeresearcher(item) {
 
     const index: number = this.decryptedReportDataChanged.researcher.indexOf(item);

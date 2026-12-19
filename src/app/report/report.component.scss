@@ -2185,61 +2185,135 @@ mat-paginator {
 
 // ── Researcher section ────────────────────────────────────────
 
-.researcher-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 16px;
+// ── Researcher roster ──────────────────────────────────────────
+// One row per researcher: labels live in the header, inputs stay
+// borderless until touched, and a left stripe encodes completeness.
+$roster-partial: #e3b341;
 
-  @media (max-width: 600px) { grid-template-columns: 1fr; }
-}
-
-.researcher-card {
+.researcher-roster {
   background: $surface-nested;
   border: 1px solid $border-color;
   border-radius: 12px;
-  padding: 20px;
-  transition: border-color 0.15s;
-
-  &:focus-within { border-color: rgba(255, 255, 255, 0.28); }
+  overflow: hidden;
 }
 
-.researcher-card__header {
+.roster-row {
+  display: grid;
+  grid-template-columns: 1.6fr 2fr 1.5fr 1.5fr 44px;
+  border-bottom: 1px solid $border-color;
+}
+
+.roster-row--head {
+  background: rgba(0, 0, 0, 0.14);
+
+  > div {
+    padding: 9px 12px;
+    font-size: 0.625rem;
+    font-weight: 500;
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+    color: $text-secondary;
+  }
+}
+
+.roster-row:not(.roster-row--head) {
+  position: relative;
+  transition: background 0.13s;
+
+  &::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    background: $accent-green;
+  }
+
+  &:hover { background: $surface-nested-hover; }
+  &:last-of-type { border-bottom: 0; }
+}
+
+.roster-row--partial::before { background: $roster-partial; }
+
+.roster-cell {
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  margin-bottom: 4px;
+  align-items: center;
+  gap: 9px;
+  padding: 0 10px;
+  min-height: 48px;
+  min-width: 0;
 }
 
-.researcher-card__avatar {
+.roster-cell--who { padding-left: 16px; }
+
+.roster-cell--act {
+  justify-content: center;
+  padding: 0;
+}
+
+// Per-cell label — redundant while the header row is visible, essential once it is not.
+.roster-cell__label { display: none; }
+
+.roster-avatar {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 48px;
-  height: 48px;
+  width: 28px;
+  height: 28px;
   flex-shrink: 0;
   border-radius: 50%;
-  background: $surface;
-  box-shadow: 0 0 0 2px $surface-nested, 0 0 0 4px $accent-green;
+  background: rgba(105, 240, 174, 0.14);
   color: $accent-green;
-  font-size: 1.1rem;
+  font-size: 0.72rem;
   font-weight: 700;
-  text-transform: uppercase;
-  margin-top: 8px;
+  letter-spacing: 0.02em;
 }
 
-.researcher-card__name-field {
+.roster-input {
   flex: 1;
-  width: 100%;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  border-radius: 3px;
+  padding: 5px 6px;
+  color: #fff;
+  font: inherit;
+  font-size: 0.845rem;
+  text-overflow: ellipsis;
+  transition: background 0.13s, border-color 0.13s;
+
+  &::placeholder { color: rgba(255, 255, 255, 0.26); }
+  &:hover { background: rgba(255, 255, 255, 0.05); }
+
+  &:focus {
+    outline: 0;
+    background: rgba(255, 255, 255, 0.08);
+    border-bottom-color: $accent-green;
+  }
 }
 
-.researcher-card__delete {
+.roster-input--name {
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.roster-delete {
   flex-shrink: 0;
-  margin-top: 4px;
   opacity: 0.4;
   color: $text-secondary !important;
   transition: opacity 0.15s, color 0.15s !important;
-  min-width: 44px !important;
-  min-height: 44px !important;
+  --mdc-icon-button-state-layer-size: 36px;
+  width: 36px !important;
+  height: 36px !important;
+  padding: 6px !important;
+
+  .mat-icon {
+    font-size: 18px;
+    width: 18px;
+    height: 18px;
+  }
 
   &:hover {
     opacity: 1;
@@ -2249,61 +2323,117 @@ mat-paginator {
   &:focus-visible {
     opacity: 1;
     outline: 2px solid $accent-green;
-    outline-offset: 2px;
+    outline-offset: -2px;
   }
 }
 
-.researcher-card__fields {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 0 16px;
+.roster-row:hover .roster-delete { opacity: 0.75; }
 
-  @media (max-width: 900px) { grid-template-columns: repeat(2, 1fr); }
-  @media (max-width: 600px) { grid-template-columns: 1fr; }
-}
-
-// ── Ghost add card ─────────────────────────────────────────────
-.researcher-add-card {
+.roster-add {
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 20px;
-  border-radius: 12px;
-  border: 2px dashed rgba(255, 255, 255, 0.18);
-  background: transparent;
-  cursor: pointer;
-  transition: border-color 0.15s, background 0.15s, color 0.15s;
+  width: 100%;
+  padding: 12px;
+  background: rgba(0, 0, 0, 0.12);
+  border: 0;
+  border-top: 1px dashed rgba(255, 255, 255, 0.18);
   color: $text-secondary;
-  min-height: 80px;
+  font-size: 0.825rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+
+  .mat-icon {
+    font-size: 18px;
+    width: 18px;
+    height: 18px;
+  }
 
   &:hover {
-    border-color: $accent-green;
-    background: rgba(105, 240, 174, 0.05);
     color: $accent-green;
-
-    .researcher-add-card__icon { color: $accent-green; }
+    background: rgba(105, 240, 174, 0.06);
   }
 
   &:focus-visible {
     outline: 2px solid $accent-green;
-    outline-offset: 2px;
-    border-color: $accent-green;
+    outline-offset: -2px;
+    color: $accent-green;
   }
 }
 
-.researcher-add-card__icon {
-  font-size: 28px !important;
-  width: 28px !important;
-  height: 28px !important;
-  transition: color 0.15s;
+.roster-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin-top: 12px;
+  font-size: 0.72rem;
+  color: $text-secondary;
 }
 
-.researcher-add-card__label {
-  font-size: 0.825rem;
-  font-weight: 500;
-  letter-spacing: 0.01em;
+.roster-legend__swatch {
+  display: inline-block;
+  width: 9px;
+  height: 3px;
+  border-radius: 2px;
+  margin-right: 6px;
+  vertical-align: middle;
+
+  &--ok { background: $accent-green; }
+  &--partial { background: $roster-partial; }
+}
+
+.roster-warn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px 2px 6px;
+  border-radius: 10px;
+  background: rgba(227, 179, 65, 0.12);
+  border: 1px solid rgba(227, 179, 65, 0.3);
+  color: $roster-partial;
+  font-size: 0.7rem;
+  font-weight: 600;
+
+  .mat-icon {
+    font-size: 14px;
+    width: 14px;
+    height: 14px;
+  }
+}
+
+// Narrow screens: the row becomes a stack, labels take over from the header.
+@media (max-width: 900px) {
+  .roster-row { grid-template-columns: 1fr 44px; }
+
+  .roster-row--head { display: none; }
+
+  .roster-cell--who {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .roster-cell--act {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .roster-cell:not(.roster-cell--who):not(.roster-cell--act) {
+    grid-column: 1 / -1;
+    padding-left: 16px;
+    min-height: 40px;
+  }
+
+  .roster-cell__label {
+    display: block;
+    flex: none;
+    width: 86px;
+    font-size: 0.7rem;
+    color: $text-secondary;
+  }
+
+  .roster-row:not(.roster-row--head) { padding-bottom: 6px; }
 }
 
 // ── Empty state ────────────────────────────────────────────────
@@ -2314,7 +2444,6 @@ mat-paginator {
   gap: 10px;
   padding: 48px 24px;
   text-align: center;
-  grid-column: 1 / -1;
 }
 
 .researcher-empty__icon {
