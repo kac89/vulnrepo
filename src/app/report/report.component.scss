@@ -2186,101 +2186,63 @@ mat-paginator {
 // ── Researcher section ────────────────────────────────────────
 
 // ── Researcher roster ──────────────────────────────────────────
-// One row per researcher: labels live in the header, inputs stay
-// borderless until touched, and a left stripe encodes completeness.
+// One compact line per researcher. Each contact field is an icon +
+// borderless input, and the whole line is a grid whose columns flex
+// with the container, so nothing has to be truncated to fit.
 $roster-partial: #e3b341;
 
-.researcher-roster {
+.researcher-rows {
   background: $surface-nested;
   border: 1px solid $border-color;
-  border-radius: 12px;
+  border-radius: 10px;
   overflow: hidden;
 }
 
-.roster-row {
+.rrow {
   display: grid;
-  grid-template-columns: 1.6fr 2fr 1.5fr 1.5fr 44px;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.5fr) minmax(0, 1.3fr) minmax(0, 1.3fr) auto;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px 0 12px;
+  min-height: 40px;
   border-bottom: 1px solid $border-color;
-}
-
-.roster-row--head {
-  background: rgba(0, 0, 0, 0.14);
-
-  > div {
-    padding: 9px 12px;
-    font-size: 0.625rem;
-    font-weight: 500;
-    letter-spacing: 0.11em;
-    text-transform: uppercase;
-    color: $text-secondary;
-  }
-}
-
-.roster-row:not(.roster-row--head) {
-  position: relative;
   transition: background 0.13s;
 
-  &::before {
-    content: '';
-    position: absolute;
-    left: 0;
-    top: 0;
-    bottom: 0;
-    width: 3px;
-    background: $accent-green;
-  }
-
   &:hover { background: $surface-nested-hover; }
-  &:last-of-type { border-bottom: 0; }
+  &:focus-within { background: $surface-nested-hover; }
 }
 
-.roster-row--partial::before { background: $roster-partial; }
-
-.roster-cell {
+.rrow__who {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 0 10px;
-  min-height: 48px;
+  gap: 8px;
   min-width: 0;
 }
 
-.roster-cell--who { padding-left: 16px; }
-
-.roster-cell--act {
-  justify-content: center;
-  padding: 0;
-}
-
-// Per-cell label — redundant while the header row is visible, essential once it is not.
-.roster-cell__label { display: none; }
-
-.roster-avatar {
+.rrow__avatar {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   flex-shrink: 0;
   border-radius: 50%;
   background: rgba(105, 240, 174, 0.14);
   color: $accent-green;
-  font-size: 0.72rem;
+  font-size: 0.66rem;
   font-weight: 700;
   letter-spacing: 0.02em;
 }
 
-.roster-input {
-  flex: 1;
+%roster-input {
   min-width: 0;
   background: transparent;
   border: 0;
   border-bottom: 1px solid transparent;
   border-radius: 3px;
-  padding: 5px 6px;
+  padding: 3px 5px;
   color: #fff;
   font: inherit;
-  font-size: 0.845rem;
   text-overflow: ellipsis;
   transition: background 0.13s, border-color 0.13s;
 
@@ -2294,25 +2256,75 @@ $roster-partial: #e3b341;
   }
 }
 
-.roster-input--name {
-  font-size: 0.875rem;
+.rrow__name {
+  @extend %roster-input;
+  flex: 1;
+  font-size: 0.845rem;
   font-weight: 500;
 }
 
-.roster-delete {
+// Icon stands in for the column label, which keeps the line to one row.
+.rfield {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  cursor: text;
+}
+
+.rfield__icon {
   flex-shrink: 0;
-  opacity: 0.4;
+  font-size: 15px !important;
+  width: 15px !important;
+  height: 15px !important;
+  color: rgba(255, 255, 255, 0.38);
+}
+
+.rfield__input {
+  @extend %roster-input;
+  flex: 1;
+  font-size: 0.8rem;
+}
+
+.rrow__act {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  justify-content: flex-end;
+}
+
+.rrow__warn {
+  font-size: 15px !important;
+  width: 15px !important;
+  height: 15px !important;
+  color: $roster-partial;
+  cursor: help;
+}
+
+// mat-icon sits on the text baseline inside an icon button, which at this
+// reduced size dropped the glyph ~8px below the button's centre — far enough
+// to read as if it were outside the button. Centre it explicitly instead.
+.rrow__remove {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  opacity: 0.35;
   color: $text-secondary !important;
   transition: opacity 0.15s, color 0.15s !important;
-  --mdc-icon-button-state-layer-size: 36px;
-  width: 36px !important;
-  height: 36px !important;
-  padding: 6px !important;
+  --mdc-icon-button-state-layer-size: 28px;
+  --mdc-icon-button-icon-size: 16px;
+  width: 28px !important;
+  height: 28px !important;
+  padding: 0 !important;
+  line-height: 0;
 
   .mat-icon {
-    font-size: 18px;
-    width: 18px;
-    height: 18px;
+    display: block;
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+    line-height: 16px;
   }
 
   &:hover {
@@ -2327,28 +2339,28 @@ $roster-partial: #e3b341;
   }
 }
 
-.roster-row:hover .roster-delete { opacity: 0.75; }
+.rrow:hover .rrow__remove { opacity: 0.75; }
 
-.roster-add {
+.rrow-add {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
   width: 100%;
-  padding: 12px;
+  padding: 8px;
   background: rgba(0, 0, 0, 0.12);
   border: 0;
   border-top: 1px dashed rgba(255, 255, 255, 0.18);
   color: $text-secondary;
-  font-size: 0.825rem;
+  font-size: 0.8rem;
   font-weight: 500;
   cursor: pointer;
   transition: background 0.15s, color 0.15s;
 
   .mat-icon {
-    font-size: 18px;
-    width: 18px;
-    height: 18px;
+    font-size: 17px;
+    width: 17px;
+    height: 17px;
   }
 
   &:hover {
@@ -2361,27 +2373,6 @@ $roster-partial: #e3b341;
     outline-offset: -2px;
     color: $accent-green;
   }
-}
-
-.roster-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 18px;
-  margin-top: 12px;
-  font-size: 0.72rem;
-  color: $text-secondary;
-}
-
-.roster-legend__swatch {
-  display: inline-block;
-  width: 9px;
-  height: 3px;
-  border-radius: 2px;
-  margin-right: 6px;
-  vertical-align: middle;
-
-  &--ok { background: $accent-green; }
-  &--partial { background: $roster-partial; }
 }
 
 .roster-warn {
@@ -2403,37 +2394,33 @@ $roster-partial: #e3b341;
   }
 }
 
-// Narrow screens: the row becomes a stack, labels take over from the header.
-@media (max-width: 900px) {
-  .roster-row { grid-template-columns: 1fr 44px; }
+// Too narrow for one line: the contact fields stack under the name,
+// the icons keeping each one identifiable without a header row.
+@media (max-width: 1100px) {
+  .rrow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    padding: 6px 4px 8px 12px;
+    row-gap: 2px;
+  }
 
-  .roster-row--head { display: none; }
-
-  .roster-cell--who {
+  .rrow__who {
     grid-column: 1;
     grid-row: 1;
+    min-height: 28px;
   }
 
-  .roster-cell--act {
+  .rrow__act {
     grid-column: 2;
     grid-row: 1;
+    min-height: 28px;
   }
 
-  .roster-cell:not(.roster-cell--who):not(.roster-cell--act) {
+  .rfield {
     grid-column: 1 / -1;
-    padding-left: 16px;
-    min-height: 40px;
+    padding-left: 32px;
+    min-height: 26px;
   }
-
-  .roster-cell__label {
-    display: block;
-    flex: none;
-    width: 86px;
-    font-size: 0.7rem;
-    color: $text-secondary;
-  }
-
-  .roster-row:not(.roster-row--head) { padding-bottom: 6px; }
 }
 
 // ── Empty state ────────────────────────────────────────────────
