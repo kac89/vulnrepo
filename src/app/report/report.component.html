@@ -1457,64 +1457,73 @@
           <div mat-card-avatar>
             <mat-icon>group</mat-icon>
           </div>
-          <mat-card-title>Researchers</mat-card-title>
+          <mat-card-title>
+            Researchers
+            <span class="section-count">{{decryptedReportDataChanged.researcher?.length || 0}}</span>
+          </mat-card-title>
+          @if (incompleteResearchers() > 0) {
+          <div class="section-actions">
+            <span class="roster-warn" title="Researchers missing contact details">
+              <mat-icon>error_outline</mat-icon>{{ incompleteResearchers() }} incomplete
+            </span>
+          </div>
+          }
         </mat-card-header>
         <mat-card-content>
-          <div class="researcher-grid">
+          @if (decryptedReportDataChanged.researcher?.length) {
+          <div class="researcher-rows">
             @for (researchers of decryptedReportDataChanged.researcher; track researchers) {
-            <div class="researcher-card">
-              <div class="researcher-card__header">
-                <div class="researcher-card__avatar" aria-hidden="true">
-                  {{ researchers.reportername ? researchers.reportername[0] : '?' }}
-                </div>
-                <mat-form-field class="researcher-card__name-field" color="accent">
-                  <mat-label>Name</mat-label>
-                  <input matInput [(ngModel)]="researchers.reportername">
-                  <mat-icon matSuffix>person_pin</mat-icon>
-                </mat-form-field>
-                <button mat-icon-button class="researcher-card__delete"
+            <div class="rrow">
+              <div class="rrow__who">
+                <span class="rrow__avatar" aria-hidden="true">{{ researcherInitials(researchers.reportername) }}</span>
+                <input class="rrow__name" [(ngModel)]="researchers.reportername" placeholder="Researcher name"
+                  aria-label="Researcher name" [title]="researchers.reportername || 'Researcher name'">
+              </div>
+              <label class="rfield">
+                <mat-icon class="rfield__icon" title="E-mail">alternate_email</mat-icon>
+                <input class="rfield__input" type="email" [(ngModel)]="researchers.reporteremail"
+                  placeholder="E-mail" aria-label="E-mail" [title]="researchers.reporteremail || 'E-mail'">
+              </label>
+              <label class="rfield">
+                <mat-icon class="rfield__icon" title="Social link">share</mat-icon>
+                <input class="rfield__input" [(ngModel)]="researchers.reportersocial"
+                  placeholder="Social link" aria-label="Social link"
+                  [title]="researchers.reportersocial || 'Social link'">
+              </label>
+              <label class="rfield">
+                <mat-icon class="rfield__icon" title="Website">public</mat-icon>
+                <input class="rfield__input" [(ngModel)]="researchers.reporterwww"
+                  placeholder="Website" aria-label="Website" [title]="researchers.reporterwww || 'Website'">
+              </label>
+              <div class="rrow__act">
+                @if (!isResearcherComplete(researchers)) {
+                <mat-icon class="rrow__warn" title="Missing contact details"
+                  aria-label="Missing contact details">error_outline</mat-icon>
+                }
+                <button mat-icon-button class="rrow__remove" title="Remove researcher"
                   [attr.aria-label]="'Remove researcher ' + (researchers.reportername || '')"
                   (click)="removeresearcher(researchers)">
                   <mat-icon>delete_outline</mat-icon>
                 </button>
               </div>
-              <div class="researcher-card__fields">
-                <mat-form-field class="example-full-width" color="accent">
-                  <mat-label>E-mail</mat-label>
-                  <input matInput [(ngModel)]="researchers.reporteremail">
-                  <mat-icon matSuffix>email</mat-icon>
-                </mat-form-field>
-                <mat-form-field class="example-full-width" color="accent">
-                  <mat-label>Social link</mat-label>
-                  <input matInput [(ngModel)]="researchers.reportersocial">
-                  <mat-icon matSuffix>share</mat-icon>
-                </mat-form-field>
-                <mat-form-field class="example-full-width" color="accent">
-                  <mat-label>Website</mat-label>
-                  <input matInput [(ngModel)]="researchers.reporterwww">
-                  <mat-icon matSuffix>public</mat-icon>
-                </mat-form-field>
-              </div>
-            </div>
-            } @empty {
-            <div class="researcher-empty">
-              <div class="researcher-empty__icon">
-                <mat-icon>verified_user</mat-icon>
-              </div>
-              <p class="researcher-empty__title">No researchers assigned</p>
-              <p class="researcher-empty__desc">Researchers credited in this report will appear here. Add at least one person before publishing.</p>
-              <button mat-flat-button class="researcher-empty__cta" (click)="addresearcher()">
-                <mat-icon>add</mat-icon>Add first researcher
-              </button>
             </div>
             }
-            @if (decryptedReportDataChanged.researcher?.length) {
-            <button class="researcher-add-card" (click)="addresearcher()" aria-label="Add researcher">
-              <mat-icon class="researcher-add-card__icon">add_circle_outline</mat-icon>
-              <span class="researcher-add-card__label">Add researcher</span>
+            <button type="button" class="rrow-add" (click)="addresearcher()">
+              <mat-icon>add</mat-icon><span>Add researcher</span>
             </button>
-            }
           </div>
+          } @else {
+          <div class="researcher-empty">
+            <div class="researcher-empty__icon">
+              <mat-icon>verified_user</mat-icon>
+            </div>
+            <p class="researcher-empty__title">No researchers assigned</p>
+            <p class="researcher-empty__desc">Researchers credited in this report will appear here. Add at least one person before publishing.</p>
+            <button mat-flat-button class="researcher-empty__cta" (click)="addresearcher()">
+              <mat-icon>add</mat-icon>Add first researcher
+            </button>
+          </div>
+          }
         </mat-card-content>
       </mat-card>
       <!-- changelog -->

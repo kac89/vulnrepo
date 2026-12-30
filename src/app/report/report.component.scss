@@ -2185,61 +2185,147 @@ mat-paginator {
 
 // ── Researcher section ────────────────────────────────────────
 
-.researcher-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 16px;
+// ── Researcher roster ──────────────────────────────────────────
+// One compact line per researcher. Each contact field is an icon +
+// borderless input, and the whole line is a grid whose columns flex
+// with the container, so nothing has to be truncated to fit.
+$roster-partial: #e3b341;
 
-  @media (max-width: 600px) { grid-template-columns: 1fr; }
-}
-
-.researcher-card {
+.researcher-rows {
   background: $surface-nested;
   border: 1px solid $border-color;
-  border-radius: 12px;
-  padding: 20px;
-  transition: border-color 0.15s;
-
-  &:focus-within { border-color: rgba(255, 255, 255, 0.28); }
+  border-radius: 10px;
+  overflow: hidden;
 }
 
-.researcher-card__header {
+.rrow {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.5fr) minmax(0, 1.3fr) minmax(0, 1.3fr) auto;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px 0 12px;
+  min-height: 40px;
+  border-bottom: 1px solid $border-color;
+  transition: background 0.13s;
+
+  &:hover { background: $surface-nested-hover; }
+  &:focus-within { background: $surface-nested-hover; }
+}
+
+.rrow__who {
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  margin-bottom: 4px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 
-.researcher-card__avatar {
+.rrow__avatar {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 48px;
-  height: 48px;
+  width: 24px;
+  height: 24px;
   flex-shrink: 0;
   border-radius: 50%;
-  background: $surface;
-  box-shadow: 0 0 0 2px $surface-nested, 0 0 0 4px $accent-green;
+  background: rgba(105, 240, 174, 0.14);
   color: $accent-green;
-  font-size: 1.1rem;
+  font-size: 0.66rem;
   font-weight: 700;
-  text-transform: uppercase;
-  margin-top: 8px;
+  letter-spacing: 0.02em;
 }
 
-.researcher-card__name-field {
+%roster-input {
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  border-radius: 3px;
+  padding: 3px 5px;
+  color: #fff;
+  font: inherit;
+  text-overflow: ellipsis;
+  transition: background 0.13s, border-color 0.13s;
+
+  &::placeholder { color: rgba(255, 255, 255, 0.26); }
+  &:hover { background: rgba(255, 255, 255, 0.05); }
+
+  &:focus {
+    outline: 0;
+    background: rgba(255, 255, 255, 0.08);
+    border-bottom-color: $accent-green;
+  }
+}
+
+.rrow__name {
+  @extend %roster-input;
   flex: 1;
-  width: 100%;
+  font-size: 0.845rem;
+  font-weight: 500;
 }
 
-.researcher-card__delete {
+// Icon stands in for the column label, which keeps the line to one row.
+.rfield {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  cursor: text;
+}
+
+.rfield__icon {
   flex-shrink: 0;
-  margin-top: 4px;
-  opacity: 0.4;
+  font-size: 15px !important;
+  width: 15px !important;
+  height: 15px !important;
+  color: rgba(255, 255, 255, 0.38);
+}
+
+.rfield__input {
+  @extend %roster-input;
+  flex: 1;
+  font-size: 0.8rem;
+}
+
+.rrow__act {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  justify-content: flex-end;
+}
+
+.rrow__warn {
+  font-size: 15px !important;
+  width: 15px !important;
+  height: 15px !important;
+  color: $roster-partial;
+  cursor: help;
+}
+
+// mat-icon sits on the text baseline inside an icon button, which at this
+// reduced size dropped the glyph ~8px below the button's centre — far enough
+// to read as if it were outside the button. Centre it explicitly instead.
+.rrow__remove {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  opacity: 0.35;
   color: $text-secondary !important;
   transition: opacity 0.15s, color 0.15s !important;
-  min-width: 44px !important;
-  min-height: 44px !important;
+  --mdc-icon-button-state-layer-size: 28px;
+  --mdc-icon-button-icon-size: 16px;
+  width: 28px !important;
+  height: 28px !important;
+  padding: 0 !important;
+  line-height: 0;
+
+  .mat-icon {
+    display: block;
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+    line-height: 16px;
+  }
 
   &:hover {
     opacity: 1;
@@ -2249,61 +2335,92 @@ mat-paginator {
   &:focus-visible {
     opacity: 1;
     outline: 2px solid $accent-green;
-    outline-offset: 2px;
+    outline-offset: -2px;
   }
 }
 
-.researcher-card__fields {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 0 16px;
+.rrow:hover .rrow__remove { opacity: 0.75; }
 
-  @media (max-width: 900px) { grid-template-columns: repeat(2, 1fr); }
-  @media (max-width: 600px) { grid-template-columns: 1fr; }
-}
-
-// ── Ghost add card ─────────────────────────────────────────────
-.researcher-add-card {
+.rrow-add {
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 20px;
-  border-radius: 12px;
-  border: 2px dashed rgba(255, 255, 255, 0.18);
-  background: transparent;
-  cursor: pointer;
-  transition: border-color 0.15s, background 0.15s, color 0.15s;
+  gap: 6px;
+  width: 100%;
+  padding: 8px;
+  background: rgba(0, 0, 0, 0.12);
+  border: 0;
+  border-top: 1px dashed rgba(255, 255, 255, 0.18);
   color: $text-secondary;
-  min-height: 80px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+
+  .mat-icon {
+    font-size: 17px;
+    width: 17px;
+    height: 17px;
+  }
 
   &:hover {
-    border-color: $accent-green;
-    background: rgba(105, 240, 174, 0.05);
     color: $accent-green;
-
-    .researcher-add-card__icon { color: $accent-green; }
+    background: rgba(105, 240, 174, 0.06);
   }
 
   &:focus-visible {
     outline: 2px solid $accent-green;
-    outline-offset: 2px;
-    border-color: $accent-green;
+    outline-offset: -2px;
+    color: $accent-green;
   }
 }
 
-.researcher-add-card__icon {
-  font-size: 28px !important;
-  width: 28px !important;
-  height: 28px !important;
-  transition: color 0.15s;
+.roster-warn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px 2px 6px;
+  border-radius: 10px;
+  background: rgba(227, 179, 65, 0.12);
+  border: 1px solid rgba(227, 179, 65, 0.3);
+  color: $roster-partial;
+  font-size: 0.7rem;
+  font-weight: 600;
+
+  .mat-icon {
+    font-size: 14px;
+    width: 14px;
+    height: 14px;
+  }
 }
 
-.researcher-add-card__label {
-  font-size: 0.825rem;
-  font-weight: 500;
-  letter-spacing: 0.01em;
+// Too narrow for one line: the contact fields stack under the name,
+// the icons keeping each one identifiable without a header row.
+@media (max-width: 1100px) {
+  .rrow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    padding: 6px 4px 8px 12px;
+    row-gap: 2px;
+  }
+
+  .rrow__who {
+    grid-column: 1;
+    grid-row: 1;
+    min-height: 28px;
+  }
+
+  .rrow__act {
+    grid-column: 2;
+    grid-row: 1;
+    min-height: 28px;
+  }
+
+  .rfield {
+    grid-column: 1 / -1;
+    padding-left: 32px;
+    min-height: 26px;
+  }
 }
 
 // ── Empty state ────────────────────────────────────────────────
@@ -2314,7 +2431,6 @@ mat-paginator {
   gap: 10px;
   padding: 48px 24px;
   text-align: center;
-  grid-column: 1 / -1;
 }
 
 .researcher-empty__icon {
