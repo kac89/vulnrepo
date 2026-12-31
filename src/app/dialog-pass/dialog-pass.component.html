@@ -8,7 +8,7 @@
       </div>
       <div class="pass-header-text">
         <span class="pass-title">Decrypt report</span>
-        <span class="pass-subtitle">Enter the security key to unlock this report</span>
+        <span class="pass-subtitle">{{ data?.report_name || 'Enter the security key to unlock this report' }}</span>
       </div>
     </div>
   </div>
@@ -16,16 +16,16 @@
   <!-- Body -->
   <mat-dialog-content class="pass-body">
 
-<form class="pass-form" autocomplete="off">
-      <div class="pass-input-wrapper" [class.pass-input-error-state]="insertpass.hasError('incorrect')">
+    <form class="pass-form" autocomplete="off" [formGroup]="form" (ngSubmit)="submit()">
+      <div class="pass-input-wrapper" [class.pass-input-error-state]="insertpass.invalid">
         <mat-icon class="pass-input-prefix">shield</mat-icon>
         <input
           class="pass-input"
-          [formControl]="insertpass"
+          formControlName="insertpass"
           placeholder="Report security key"
-          #pass
           [type]="hide ? 'password' : 'text'"
-          (keydown)="onKeydown($event, pass.value, data.report_id)"
+          (keydown)="onKey($event)"
+          (keyup)="onKey($event)"
           autocomplete="new-password"
         />
         <button type="button" class="pass-visibility-btn" (click)="hide = !hide" [title]="hide ? 'Show key' : 'Hide key'">
@@ -40,6 +40,20 @@
         </p>
       }
 
+      @if (insertpass.hasError('storage')) {
+        <p class="pass-error-msg">
+          <mat-icon class="pass-error-icon">error_outline</mat-icon>
+          Could not read local report storage — please try again
+        </p>
+      }
+
+      @if (capsLock) {
+        <p class="pass-caps-msg">
+          <mat-icon class="pass-caps-icon">keyboard_capslock</mat-icon>
+          Caps Lock is on
+        </p>
+      }
+
       @if (msg !== '') {
         <p class="pass-hint-msg">
           <mat-icon class="pass-hint-icon">info_outline</mat-icon>
@@ -50,21 +64,25 @@
 
   </mat-dialog-content>
 
-  <!-- Progress bar -->
-  @if (msg !== '') {
-    <mat-progress-bar color="accent" mode="indeterminate" class="pass-progress"></mat-progress-bar>
-  }
+  <!-- Progress bar. The slot is always in the layout so showing the bar does not
+       nudge the dialog taller mid-interaction. -->
+  <div class="pass-progress-slot">
+    @if (msg !== '') {
+      <mat-progress-bar color="accent" mode="indeterminate" class="pass-progress"></mat-progress-bar>
+    }
+  </div>
 
   <!-- Actions -->
   <div class="pass-actions">
-    <button class="pass-btn pass-btn-cancel" (click)="cancel()">
+    <button type="button" class="pass-btn pass-btn-cancel" (click)="cancel()">
       <mat-icon>close</mat-icon>
       Cancel
     </button>
     <button
+      type="button"
       class="pass-btn pass-btn-decrypt"
-      (click)="decrypt(pass.value, data.report_id)"
-      [disabled]="msg !== ''"
+      (click)="submit()"
+      [disabled]="msg !== '' || !insertpass.value"
     >
       <mat-icon>lock_open</mat-icon>
       Decrypt

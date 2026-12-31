@@ -1819,7 +1819,10 @@ export class ReportComponent implements OnInit, OnDestroy, AfterViewInit {
         width: '90vw',
         maxWidth: '480px',
         disableClose: true,
-        data: this.report_info,
+        // Re-auth over an already-open report: a cancel resolves null below and
+        // the caller decides what to do. The dialog must not navigate away, or
+        // it discards the report and the unsaved-change snapshot taken above.
+        data: { ...this.report_info, navigateOnCancel: false },
         panelClass: 'dark-dialog-panel'
       });
 
